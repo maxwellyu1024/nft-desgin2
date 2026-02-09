@@ -1,70 +1,73 @@
 "use client";
 
 import { useState } from "react";
+import Image from "next/image";
 
 const blockchains = [
   {
     id: "ethereum",
     name: "Ethereum",
-    icon: (
-      <svg className="w-5 h-5" viewBox="0 0 24 24" fill="currentColor">
-        <path d="M12 1.75l-6.25 10.5L12 16l6.25-3.75L12 1.75zM5.75 13.5L12 22.25l6.25-8.75L12 17.25 5.75 13.5z" />
-      </svg>
-    ),
+    logo: "https://cryptologos.cc/logos/ethereum-eth-logo.svg?v=029",
     color: "from-[#627eea] to-[#8a9cf7]",
+    glowColor: "rgba(98,126,234,0.4)",
   },
   {
     id: "solana",
     name: "Solana",
-    icon: (
-      <svg className="w-5 h-5" viewBox="0 0 24 24" fill="currentColor">
-        <path d="M4 17.5L7.5 14H20l-3.5 3.5H4zM4 6.5L7.5 10H20l-3.5-3.5H4zM4 12l3.5-3.5H20L16.5 12H4z" />
-      </svg>
-    ),
-    color: "from-[#00ffa3] to-[#9945ff]",
+    logo: "https://cryptologos.cc/logos/solana-sol-logo.svg?v=029",
+    color: "from-[#14f195] to-[#9945ff]",
+    glowColor: "rgba(153,69,255,0.4)",
   },
   {
     id: "polygon",
     name: "Polygon",
-    icon: (
-      <svg className="w-5 h-5" viewBox="0 0 24 24" fill="currentColor">
-        <path d="M16.5 8.5l-4.5 2.6v5.2l4.5-2.6V8.5zm-9 0v5.2l4.5 2.6v-5.2L7.5 8.5zm4.5-2.6L7.5 8.5l4.5 2.6 4.5-2.6-4.5-2.6z" />
-      </svg>
-    ),
+    logo: "https://cryptologos.cc/logos/polygon-matic-logo.svg?v=029",
     color: "from-[#8247e5] to-[#a87eff]",
+    glowColor: "rgba(130,71,229,0.4)",
   },
   {
     id: "tezos",
     name: "Tezos",
-    icon: (
-      <svg className="w-5 h-5" viewBox="0 0 24 24" fill="currentColor">
-        <path d="M12 2L8 6h3v4l-5 5v5h2v-4l5-5 5 5v4h2v-5l-5-5V6h3l-4-4h-2z" />
-      </svg>
-    ),
-    color: "from-[#2c7df7] to-[#6eb4ff]",
+    logo: "https://cryptologos.cc/logos/tezos-xtz-logo.svg?v=029",
+    color: "from-[#2c7df7] to-[#44d7b6]",
+    glowColor: "rgba(44,125,247,0.4)",
   },
 ];
 
 export function BlockchainFilter() {
-  const [selected, setSelected] = useState("ethereum");
+  const [selected, setSelected] = useState("tezos");
 
   return (
-    <section className="container mx-auto px-4 py-8">
-      <div className="flex flex-wrap justify-center gap-4">
-        {blockchains.map((chain) => (
-          <button
-            key={chain.id}
-            onClick={() => setSelected(chain.id)}
-            className={`flex items-center gap-2 px-6 py-3 rounded-full font-medium transition-all ${
-              selected === chain.id
-                ? `bg-gradient-to-r ${chain.color} text-white shadow-lg`
-                : "glass-card text-muted-foreground hover:text-foreground hover:bg-secondary/80"
-            }`}
-          >
-            {chain.icon}
-            {chain.name}
-          </button>
-        ))}
+    <section className="container mx-auto px-4 py-6 md:py-8">
+      <div className="flex flex-wrap justify-center gap-3 md:gap-4">
+        {blockchains.map((chain) => {
+          const isSelected = selected === chain.id;
+          return (
+            <button
+              key={chain.id}
+              onClick={() => setSelected(chain.id)}
+              className={`flex items-center gap-2 px-5 md:px-6 py-2.5 md:py-3 rounded-full font-medium transition-all duration-300 ${
+                isSelected
+                  ? `bg-gradient-to-r ${chain.color} text-white`
+                  : "glass-card text-muted-foreground hover:text-foreground hover:bg-secondary/80 border border-glass-border"
+              }`}
+              style={{
+                boxShadow: isSelected ? `0 0 25px ${chain.glowColor}` : undefined,
+              }}
+            >
+              {/* Chain Logo */}
+              <div className="relative w-5 h-5">
+                <Image
+                  src={chain.logo || "/placeholder.svg"}
+                  alt={chain.name}
+                  fill
+                  className={`object-contain ${isSelected ? "brightness-0 invert" : ""}`}
+                />
+              </div>
+              <span className="text-sm md:text-base">{chain.name}</span>
+            </button>
+          );
+        })}
       </div>
     </section>
   );

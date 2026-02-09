@@ -17,14 +17,16 @@ const ThreeBackground = dynamic(
 
 export default function NFTMarketplace() {
   return (
-    <div className="min-h-screen relative">
+    <div className="min-h-screen relative overflow-x-hidden">
       {/* 3D Animated Background */}
       <ThreeBackground />
 
       {/* Main Content */}
       <div className="relative z-10">
-        <Navbar />
-        <main>
+        <div className="pt-4">
+          <Navbar />
+        </div>
+        <main className="pt-4">
           <HeroSection />
           <BlockchainFilter />
           <TrendingCollections />
