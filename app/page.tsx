@@ -20,6 +20,18 @@ const testPages = [
     category: "背景特效",
     description: "Three.js 3D 背景动画效果测试",
     pages: [
+      {
+        name: "时空裂缝",
+        path: "/background/spacetime-crack",
+        description: "3D 碎片化背景，Three.js + shader 实现",
+        status: "completed",
+      },
+      {
+        name: "霓虹流体",
+        path: "/background/neon-fluid",
+        description: "动态流体渐变，Simplex Noise + FBM 实现",
+        status: "completed",
+      },
       // { name: "粒子效果 1", path: "/background/particles1", description: "待添加", status: "pending" },
       // { name: "几何动画 1", path: "/background/geometry1", description: "待添加", status: "pending" },
     ],
