@@ -1,39 +1,127 @@
-"use client";
+import Link from "next/link";
 
-import dynamic from "next/dynamic";
-import { Navbar } from "@/components/navbar";
-import { HeroSection } from "@/components/hero-section";
-import { BlockchainFilter } from "@/components/blockchain-filter";
-import { TrendingCollections } from "@/components/trending-collections";
-import { TopSellers } from "@/components/top-sellers";
-import { ExploreSection } from "@/components/explore-section";
-import { Footer } from "@/components/footer";
+// 测试页面配置
+const testPages = [
+  {
+    category: "首页设计",
+    description: "NFT 市场首页整体布局和视觉效果测试",
+    pages: [
+      {
+        name: "设计方案 1",
+        path: "/home/design1",
+        description: "3D 背景 + 卡片轮播 + 完整布局",
+        status: "completed",
+      },
+      // { name: "设计方案 2", path: "/home/design2", description: "待添加", status: "pending" },
+      // { name: "设计方案 3", path: "/home/design3", description: "待添加", status: "pending" },
+    ],
+  },
+  {
+    category: "背景特效",
+    description: "Three.js 3D 背景动画效果测试",
+    pages: [
+      // { name: "粒子效果 1", path: "/background/particles1", description: "待添加", status: "pending" },
+      // { name: "几何动画 1", path: "/background/geometry1", description: "待添加", status: "pending" },
+    ],
+  },
+  {
+    category: "盲盒设计",
+    description: "NFT 盲盒开箱动画和交互效果",
+    pages: [
+      // { name: "盲盒设计 1", path: "/blindbox/design1", description: "待添加", status: "pending" },
+      // { name: "盲盒设计 2", path: "/blindbox/design2", description: "待添加", status: "pending" },
+    ],
+  },
+  {
+    category: "组件特效",
+    description: "单独组件的动画和交互效果测试",
+    pages: [
+      // { name: "卡片悬浮效果", path: "/effects/card-hover", description: "待添加", status: "pending" },
+      // { name: "按钮动画", path: "/effects/buttons", description: "待添加", status: "pending" },
+    ],
+  },
+];
 
-// Dynamically import Three.js background to avoid SSR issues
-const ThreeBackground = dynamic(
-  () => import("@/components/three-background").then((mod) => mod.ThreeBackground),
-  { ssr: false }
-);
-
-export default function NFTMarketplace() {
+export default function TestIndexPage() {
   return (
-    <div className="min-h-screen relative overflow-x-hidden">
-      {/* 3D Animated Background */}
-      <ThreeBackground />
+    <div className="min-h-screen bg-gradient-to-br from-slate-900 via-purple-900 to-slate-900">
+      <div className="container mx-auto px-4 py-12">
+        {/* 页面标题 */}
+        <header className="text-center mb-16">
+          <h1 className="text-4xl md:text-5xl font-bold text-white mb-4">
+            NFT 设计测试中心
+          </h1>
+          <p className="text-lg text-gray-400 max-w-2xl mx-auto">
+            这里汇集了所有正在开发和测试的页面效果，点击链接可预览各个设计方案
+          </p>
+        </header>
 
-      {/* Main Content */}
-      <div className="relative z-10">
-        <div className="pt-4">
-          <Navbar />
+        {/* 测试页面列表 */}
+        <div className="space-y-12">
+          {testPages.map((category) => (
+            <section key={category.category} className="bg-white/5 backdrop-blur-sm rounded-2xl p-6 md:p-8">
+              <div className="mb-6">
+                <h2 className="text-2xl font-bold text-white mb-2">
+                  {category.category}
+                </h2>
+                <p className="text-gray-400">{category.description}</p>
+              </div>
+
+              {category.pages.length > 0 ? (
+                <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-3">
+                  {category.pages.map((page) => (
+                    <Link
+                      key={page.path}
+                      href={page.path}
+                      className="group block p-5 bg-white/5 hover:bg-white/10 rounded-xl border border-white/10 hover:border-purple-500/50 transition-all duration-300"
+                    >
+                      <div className="flex items-start justify-between mb-3">
+                        <h3 className="text-lg font-semibold text-white group-hover:text-purple-400 transition-colors">
+                          {page.name}
+                        </h3>
+                        <span
+                          className={`px-2 py-1 text-xs rounded-full ${
+                            page.status === "completed"
+                              ? "bg-green-500/20 text-green-400"
+                              : "bg-yellow-500/20 text-yellow-400"
+                          }`}
+                        >
+                          {page.status === "completed" ? "已完成" : "开发中"}
+                        </span>
+                      </div>
+                      <p className="text-sm text-gray-400">{page.description}</p>
+                      <div className="mt-4 flex items-center text-purple-400 text-sm">
+                        <span>查看效果</span>
+                        <svg
+                          className="w-4 h-4 ml-1 group-hover:translate-x-1 transition-transform"
+                          fill="none"
+                          stroke="currentColor"
+                          viewBox="0 0 24 24"
+                        >
+                          <path
+                            strokeLinecap="round"
+                            strokeLinejoin="round"
+                            strokeWidth={2}
+                            d="M9 5l7 7-7 7"
+                          />
+                        </svg>
+                      </div>
+                    </Link>
+                  ))}
+                </div>
+              ) : (
+                <div className="text-center py-8 text-gray-500">
+                  <p>暂无测试页面，敬请期待...</p>
+                </div>
+              )}
+            </section>
+          ))}
         </div>
-        <main className="pt-4">
-          <HeroSection />
-          <BlockchainFilter />
-          <TrendingCollections />
-          <TopSellers />
-          <ExploreSection />
-        </main>
-        <Footer />
+
+        {/* 底部说明 */}
+        <footer className="mt-16 text-center text-gray-500 text-sm">
+          <p>提示：取消注释 page.tsx 中的配置项即可添加新的测试页面入口</p>
+        </footer>
       </div>
     </div>
   );
