@@ -111,6 +111,13 @@ const testPages = [
         status: "completed",
         screenshot: "/screenshots/liquid-glass.png",
       },
+      {
+        name: "流体玻璃 V2",
+        path: "/background/liquid-glass-v2",
+        description: "边缘轨道运动 + 自动相机旋转 + 无鼠标交互",
+        status: "completed",
+        screenshot: "/screenshots/liquid-glass-v2.png",
+      },
     ],
   },
   {
