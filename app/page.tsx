@@ -118,6 +118,13 @@ const testPages = [
         status: "completed",
         screenshot: "/screenshots/liquid-glass-v2.png",
       },
+      {
+        name: "流体玻璃 V3",
+        path: "/background/liquid-glass-v3",
+        description: "页面边缘大块流体 + 固定相机 + 聚合运动",
+        status: "completed",
+        screenshot: "/screenshots/liquid-glass-v3.png",
+      },
     ],
   },
   {
