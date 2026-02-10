@@ -1,0 +1,243 @@
+<!DOCTYPE html>
+<html lang="zh">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>方案一：MeshPhysicalMaterial 内置油膜效果</title>
+<style>
+  @import url('https://fonts.googleapis.com/css2?family=Noto+Sans+SC:wght@300;500&family=JetBrains+Mono:wght@400&display=swap');
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+  body { background: #0a0a0f; color: #e0e0e0; font-family: 'Noto Sans SC', sans-serif; overflow: hidden; }
+  canvas { display: block; }
+  #info {
+    position: fixed; top: 0; left: 0; right: 0;
+    padding: 20px 30px;
+    background: linear-gradient(to bottom, rgba(10,10,15,0.95), transparent);
+    z-index: 10; pointer-events: none;
+  }
+  #info h1 {
+    font-size: 18px; font-weight: 500; letter-spacing: 1px;
+    background: linear-gradient(135deg, #ff6b9d, #c084fc, #60a5fa);
+    -webkit-background-clip: text; -webkit-text-fill-color: transparent;
+    margin-bottom: 4px;
+  }
+  #info p { font-size: 12px; color: #888; font-family: 'JetBrains Mono', monospace; }
+  #controls {
+    position: fixed; bottom: 20px; left: 20px;
+    background: rgba(20,20,30,0.9); border: 1px solid rgba(255,255,255,0.08);
+    border-radius: 12px; padding: 20px; z-index: 10;
+    backdrop-filter: blur(10px); min-width: 280px;
+  }
+  .ctrl-row {
+    display: flex; align-items: center; justify-content: space-between;
+    margin-bottom: 12px;
+  }
+  .ctrl-row:last-child { margin-bottom: 0; }
+  .ctrl-row label {
+    font-size: 12px; color: #aaa; font-family: 'JetBrains Mono', monospace;
+    min-width: 100px;
+  }
+  .ctrl-row input[type="range"] {
+    flex: 1; margin: 0 10px; accent-color: #c084fc;
+    height: 4px; cursor: pointer;
+  }
+  .ctrl-row .val {
+    font-size: 11px; color: #c084fc; font-family: 'JetBrains Mono', monospace;
+    min-width: 50px; text-align: right;
+  }
+</style>
+</head>
+<body>
+<div id="info">
+  <h1>方案一 · MeshPhysicalMaterial 内置 Iridescence</h1>
+  <p>Three.js 内置薄膜干涉 · 拖拽旋转 · 滚轮缩放</p>
+</div>
+<div id="controls">
+  <div class="ctrl-row">
+    <label>iridescence</label>
+    <input type="range" id="iridescence" min="0" max="1" step="0.01" value="1">
+    <span class="val" id="v_iridescence">1.00</span>
+  </div>
+  <div class="ctrl-row">
+    <label>IOR</label>
+    <input type="range" id="ior" min="1" max="2.333" step="0.01" value="1.3">
+    <span class="val" id="v_ior">1.30</span>
+  </div>
+  <div class="ctrl-row">
+    <label>thickness min</label>
+    <input type="range" id="thkMin" min="0" max="800" step="10" value="100">
+    <span class="val" id="v_thkMin">100nm</span>
+  </div>
+  <div class="ctrl-row">
+    <label>thickness max</label>
+    <input type="range" id="thkMax" min="0" max="1200" step="10" value="400">
+    <span class="val" id="v_thkMax">400nm</span>
+  </div>
+  <div class="ctrl-row">
+    <label>metalness</label>
+    <input type="range" id="metalness" min="0" max="1" step="0.01" value="0.0">
+    <span class="val" id="v_metalness">0.00</span>
+  </div>
+  <div class="ctrl-row">
+    <label>roughness</label>
+    <input type="range" id="roughness" min="0" max="1" step="0.01" value="0.1">
+    <span class="val" id="v_roughness">0.10</span>
+  </div>
+</div>
+
+<script type="importmap">
+{
+  "imports": {
+    "three": "https://cdnjs.cloudflare.com/ajax/libs/three.js/r168/three.module.min.js"
+  }
+}
+</script>
+<script type="module">
+import * as THREE from 'three';
+
+// Scene
+const scene = new THREE.Scene();
+scene.background = new THREE.Color(0x0a0a0f);
+
+const camera = new THREE.PerspectiveCamera(45, innerWidth / innerHeight, 0.1, 100);
+camera.position.set(0, 0, 5);
+
+const renderer = new THREE.WebGLRenderer({ antialias: true });
+renderer.setSize(innerWidth, innerHeight);
+renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+renderer.toneMapping = THREE.ACESFilmicToneMapping;
+renderer.toneMappingExposure = 1.2;
+document.body.appendChild(renderer.domElement);
+
+// Lights
+const ambientLight = new THREE.AmbientLight(0xffffff, 0.3);
+scene.add(ambientLight);
+
+const dirLight = new THREE.DirectionalLight(0xffffff, 2.5);
+dirLight.position.set(5, 5, 5);
+scene.add(dirLight);
+
+const dirLight2 = new THREE.DirectionalLight(0xffd4a0, 1.5);
+dirLight2.position.set(-3, 2, -2);
+scene.add(dirLight2);
+
+const pointLight = new THREE.PointLight(0x60a5fa, 2, 15);
+pointLight.position.set(0, 3, 3);
+scene.add(pointLight);
+
+// Environment map (procedural)
+const pmremGenerator = new THREE.PMREMGenerator(renderer);
+const envScene = new THREE.Scene();
+envScene.background = new THREE.Color(0x222233);
+const envLight1 = new THREE.DirectionalLight(0xffffff, 3);
+envLight1.position.set(1, 1, 1);
+envScene.add(envLight1);
+const envLight2 = new THREE.DirectionalLight(0xff8844, 2);
+envLight2.position.set(-1, 0.5, -1);
+envScene.add(envLight2);
+const envLight3 = new THREE.AmbientLight(0x334466, 1);
+envScene.add(envLight3);
+const envMap = pmremGenerator.fromScene(envScene).texture;
+scene.environment = envMap;
+
+// Material
+const material = new THREE.MeshPhysicalMaterial({
+  color: 0x111111,
+  metalness: 0.0,
+  roughness: 0.1,
+  iridescence: 1.0,
+  iridescenceIOR: 1.3,
+  iridescenceThicknessRange: [100, 400],
+  clearcoat: 0.5,
+  clearcoatRoughness: 0.1,
+  envMap: envMap,
+  envMapIntensity: 1.5,
+});
+
+// Objects
+const sphere = new THREE.Mesh(new THREE.SphereGeometry(1.2, 128, 128), material);
+sphere.position.x = -1.8;
+scene.add(sphere);
+
+const torus = new THREE.Mesh(new THREE.TorusKnotGeometry(0.8, 0.3, 200, 32), material);
+torus.position.x = 1.8;
+scene.add(torus);
+
+const plane = new THREE.Mesh(
+  new THREE.PlaneGeometry(3, 3, 64, 64),
+  material
+);
+plane.position.z = -2;
+scene.add(plane);
+
+// Mouse orbit
+let isDragging = false;
+let prevMouse = { x: 0, y: 0 };
+let rotation = { x: 0, y: 0 };
+
+renderer.domElement.addEventListener('pointerdown', e => {
+  isDragging = true;
+  prevMouse = { x: e.clientX, y: e.clientY };
+});
+window.addEventListener('pointerup', () => isDragging = false);
+window.addEventListener('pointermove', e => {
+  if (!isDragging) return;
+  rotation.y += (e.clientX - prevMouse.x) * 0.005;
+  rotation.x += (e.clientY - prevMouse.y) * 0.005;
+  rotation.x = Math.max(-Math.PI/2, Math.min(Math.PI/2, rotation.x));
+  prevMouse = { x: e.clientX, y: e.clientY };
+});
+
+let camDist = 5;
+renderer.domElement.addEventListener('wheel', e => {
+  camDist += e.deltaY * 0.005;
+  camDist = Math.max(2, Math.min(12, camDist));
+});
+
+// Controls binding
+function bindControl(id, prop, transform) {
+  const el = document.getElementById(id);
+  const valEl = document.getElementById('v_' + id);
+  el.addEventListener('input', () => {
+    const v = parseFloat(el.value);
+    transform(v);
+    valEl.textContent = el.id.includes('thk') ? v + 'nm' : v.toFixed(2);
+  });
+}
+
+bindControl('iridescence', 'iridescence', v => material.iridescence = v);
+bindControl('ior', 'iridescenceIOR', v => material.iridescenceIOR = v);
+bindControl('thkMin', null, v => material.iridescenceThicknessRange[0] = v);
+bindControl('thkMax', null, v => material.iridescenceThicknessRange[1] = v);
+bindControl('metalness', 'metalness', v => material.metalness = v);
+bindControl('roughness', 'roughness', v => material.roughness = v);
+
+// Animate
+function animate(t) {
+  requestAnimationFrame(animate);
+  const time = t * 0.001;
+
+  sphere.rotation.y = time * 0.3;
+  torus.rotation.x = time * 0.4;
+  torus.rotation.y = time * 0.2;
+
+  camera.position.x = Math.sin(rotation.y) * Math.cos(rotation.x) * camDist;
+  camera.position.y = Math.sin(rotation.x) * camDist;
+  camera.position.z = Math.cos(rotation.y) * Math.cos(rotation.x) * camDist;
+  camera.lookAt(0, 0, 0);
+
+  pointLight.position.x = Math.sin(time) * 4;
+  pointLight.position.z = Math.cos(time) * 4;
+
+  renderer.render(scene, camera);
+}
+animate(0);
+
+window.addEventListener('resize', () => {
+  camera.aspect = innerWidth / innerHeight;
+  camera.updateProjectionMatrix();
+  renderer.setSize(innerWidth, innerHeight);
+});
+</script>
+</body>
+</html>

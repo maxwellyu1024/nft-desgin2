@@ -1,0 +1,425 @@
+<!DOCTYPE html>
+<html lang="zh">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>方案四：Flow Map 油膜流动效果</title>
+<style>
+  @import url('https://fonts.googleapis.com/css2?family=Noto+Sans+SC:wght@300;500&family=JetBrains+Mono:wght@400&display=swap');
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+  body { background: #050508; color: #e0e0e0; font-family: 'Noto Sans SC', sans-serif; overflow: hidden; cursor: none; }
+  canvas { display: block; }
+  #info {
+    position: fixed; top: 0; left: 0; right: 0;
+    padding: 20px 30px;
+    background: linear-gradient(to bottom, rgba(5,5,8,0.95), transparent);
+    z-index: 10; pointer-events: none;
+  }
+  #info h1 {
+    font-size: 18px; font-weight: 500; letter-spacing: 1px;
+    background: linear-gradient(135deg, #f43f5e, #d946ef, #6366f1, #06b6d4);
+    -webkit-background-clip: text; -webkit-text-fill-color: transparent;
+    margin-bottom: 4px;
+  }
+  #info p { font-size: 12px; color: #888; font-family: 'JetBrains Mono', monospace; }
+  #cursor {
+    position: fixed; width: 24px; height: 24px;
+    border: 2px solid rgba(255,255,255,0.5);
+    border-radius: 50%; pointer-events: none; z-index: 100;
+    transform: translate(-50%, -50%);
+    transition: width 0.2s, height 0.2s;
+    mix-blend-mode: difference;
+  }
+  #controls {
+    position: fixed; bottom: 20px; left: 20px;
+    background: rgba(15,15,25,0.92); border: 1px solid rgba(255,255,255,0.06);
+    border-radius: 12px; padding: 20px; z-index: 10;
+    backdrop-filter: blur(10px); min-width: 260px;
+  }
+  .ctrl-row {
+    display: flex; align-items: center; justify-content: space-between;
+    margin-bottom: 10px;
+  }
+  .ctrl-row:last-child { margin-bottom: 0; }
+  .ctrl-row label {
+    font-size: 11px; color: #aaa; font-family: 'JetBrains Mono', monospace;
+    min-width: 100px;
+  }
+  .ctrl-row input[type="range"] {
+    flex: 1; margin: 0 8px; accent-color: #d946ef; height: 4px; cursor: none;
+  }
+  .ctrl-row .val {
+    font-size: 11px; color: #d946ef; font-family: 'JetBrains Mono', monospace;
+    min-width: 50px; text-align: right;
+  }
+</style>
+</head>
+<body>
+<div id="info">
+  <h1>方案四 · Flow Map 油膜流动效果</h1>
+  <p>鼠标拖动扰动油膜 · FBO 轨迹 · 双相位采样 · 噪声扰动</p>
+</div>
+<div id="cursor"></div>
+<div id="controls">
+  <div class="ctrl-row">
+    <label>flow speed</label>
+    <input type="range" id="flowSpeed" min="0.01" max="0.3" step="0.005" value="0.08">
+    <span class="val" id="v_flowSpeed">0.08</span>
+  </div>
+  <div class="ctrl-row">
+    <label>noise amp</label>
+    <input type="range" id="noiseAmp" min="0" max="0.15" step="0.005" value="0.04">
+    <span class="val" id="v_noiseAmp">0.04</span>
+  </div>
+  <div class="ctrl-row">
+    <label>irid strength</label>
+    <input type="range" id="iridStr" min="0.1" max="3" step="0.05" value="1.5">
+    <span class="val" id="v_iridStr">1.50</span>
+  </div>
+  <div class="ctrl-row">
+    <label>trail size</label>
+    <input type="range" id="trailSize" min="0.01" max="0.15" step="0.005" value="0.05">
+    <span class="val" id="v_trailSize">0.05</span>
+  </div>
+  <div class="ctrl-row">
+    <label>trail decay</label>
+    <input type="range" id="trailDecay" min="0.9" max="0.999" step="0.001" value="0.985">
+    <span class="val" id="v_trailDecay">0.985</span>
+  </div>
+</div>
+
+<script type="importmap">
+{
+  "imports": {
+    "three": "https://cdnjs.cloudflare.com/ajax/libs/three.js/r168/three.module.min.js"
+  }
+}
+</script>
+<script type="module">
+import * as THREE from 'three';
+
+// Custom cursor
+const cursor = document.getElementById('cursor');
+let mouseX = innerWidth / 2, mouseY = innerHeight / 2;
+window.addEventListener('pointermove', e => {
+  mouseX = e.clientX; mouseY = e.clientY;
+  cursor.style.left = e.clientX + 'px';
+  cursor.style.top = e.clientY + 'px';
+});
+
+// Renderer
+const renderer = new THREE.WebGLRenderer({ antialias: true });
+renderer.setSize(innerWidth, innerHeight);
+renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+document.body.appendChild(renderer.domElement);
+
+// ==============================
+// FBO Trail System
+// ==============================
+const trailSize = 512;
+let trailRT1 = new THREE.WebGLRenderTarget(trailSize, trailSize, {
+  minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter, format: THREE.RGBAFormat, type: THREE.FloatType
+});
+let trailRT2 = trailRT1.clone();
+
+const trailScene = new THREE.Scene();
+const trailCamera = new THREE.OrthographicCamera(-0.5, 0.5, 0.5, -0.5, 0, 1);
+
+const trailMaterial = new THREE.ShaderMaterial({
+  uniforms: {
+    uPrevTrail: { value: null },
+    uMousePos: { value: new THREE.Vector2(0.5, 0.5) },
+    uPrevMousePos: { value: new THREE.Vector2(0.5, 0.5) },
+    uTrailRadius: { value: 0.05 },
+    uDecay: { value: 0.985 },
+    uMouseSpeed: { value: 0.0 },
+  },
+  vertexShader: `
+    varying vec2 vUv;
+    void main() { vUv = uv; gl_Position = vec4(position, 1.0); }
+  `,
+  fragmentShader: `
+    precision highp float;
+    uniform sampler2D uPrevTrail;
+    uniform vec2 uMousePos;
+    uniform vec2 uPrevMousePos;
+    uniform float uTrailRadius;
+    uniform float uDecay;
+    uniform float uMouseSpeed;
+    varying vec2 vUv;
+
+    void main() {
+      vec4 prev = texture2D(uPrevTrail, vUv) * uDecay;
+
+      // Draw mouse stamp with smooth falloff
+      // Interpolate between prev and current mouse pos for smooth trails
+      float minDist = 1.0;
+      const int STEPS = 8;
+      for (int i = 0; i <= STEPS; i++) {
+        float t = float(i) / float(STEPS);
+        vec2 pos = mix(uPrevMousePos, uMousePos, t);
+        float d = distance(vUv, pos);
+        minDist = min(minDist, d);
+      }
+
+      float radius = uTrailRadius * (1.0 + uMouseSpeed * 2.0);
+      float stamp = smoothstep(radius, radius * 0.2, minDist);
+
+      // Store trail with mouse direction in rg channels
+      vec2 dir = normalize(uMousePos - uPrevMousePos + 0.0001);
+      float strength = max(prev.r, stamp * uMouseSpeed);
+
+      gl_FragColor = vec4(strength, prev.g * uDecay + dir.x * stamp * 0.5, prev.b * uDecay + dir.y * stamp * 0.5, 1.0);
+    }
+  `
+});
+
+const trailQuad = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), trailMaterial);
+trailScene.add(trailQuad);
+
+// ==============================
+// Main oil scene
+// ==============================
+const mainScene = new THREE.Scene();
+const mainCamera = new THREE.OrthographicCamera(
+  -innerWidth/2, innerWidth/2, innerHeight/2, -innerHeight/2, 0, 1
+);
+
+const ASPECT = 16 / 9;
+const planeW = innerWidth;
+const planeH = innerHeight;
+
+const oilMaterial = new THREE.ShaderMaterial({
+  uniforms: {
+    uTime: { value: 0 },
+    uTrailTexture: { value: null },
+    uFlowSpeed: { value: 0.08 },
+    uNoiseAmplitude: { value: 0.04 },
+    uIridStrength: { value: 1.5 },
+    uResolution: { value: new THREE.Vector2(innerWidth, innerHeight) },
+  },
+  vertexShader: `
+    varying vec2 vUv;
+    void main() { vUv = uv; gl_Position = vec4(position, 1.0); }
+  `,
+  fragmentShader: `
+    precision highp float;
+
+    uniform float uTime;
+    uniform sampler2D uTrailTexture;
+    uniform float uFlowSpeed;
+    uniform float uNoiseAmplitude;
+    uniform float uIridStrength;
+    uniform vec2 uResolution;
+
+    varying vec2 vUv;
+
+    // Noise functions
+    vec3 mod289(vec3 x){ return x - floor(x*(1.0/289.0))*289.0; }
+    vec4 mod289(vec4 x){ return x - floor(x*(1.0/289.0))*289.0; }
+    vec4 permute(vec4 x){ return mod289(((x*34.0)+1.0)*x); }
+    vec4 taylorInvSqrt(vec4 r){ return 1.79284291400159 - 0.85373472095314*r; }
+
+    float snoise(vec3 v){
+      const vec2 C = vec2(1.0/6.0,1.0/3.0);
+      const vec4 D = vec4(0.0,0.5,1.0,2.0);
+      vec3 i=floor(v+dot(v,C.yyy)); vec3 x0=v-i+dot(i,C.xxx);
+      vec3 g=step(x0.yzx,x0.xyz); vec3 l=1.0-g;
+      vec3 i1=min(g.xyz,l.zxy); vec3 i2=max(g.xyz,l.zxy);
+      vec3 x1=x0-i1+C.xxx; vec3 x2=x0-i2+C.yyy; vec3 x3=x0-D.yyy;
+      i=mod289(i);
+      vec4 p=permute(permute(permute(i.z+vec4(0,i1.z,i2.z,1))+i.y+vec4(0,i1.y,i2.y,1))+i.x+vec4(0,i1.x,i2.x,1));
+      float n_=1.0/7.0; vec3 ns=n_*D.wyz-D.xzx;
+      vec4 j=p-49.0*floor(p*ns.z*ns.z);
+      vec4 x_=floor(j*ns.z); vec4 y_=floor(j-7.0*x_);
+      vec4 x=x_*ns.x+ns.yyyy; vec4 y=y_*ns.x+ns.yyyy;
+      vec4 h=1.0-abs(x)-abs(y);
+      vec4 b0=vec4(x.xy,y.xy); vec4 b1=vec4(x.zw,y.zw);
+      vec4 s0=floor(b0)*2.0+1.0; vec4 s1=floor(b1)*2.0+1.0;
+      vec4 sh=-step(h,vec4(0));
+      vec4 a0=b0.xzyw+s0.xzyw*sh.xxyy; vec4 a1=b1.xzyw+s1.xzyw*sh.zzww;
+      vec3 p0=vec3(a0.xy,h.x); vec3 p1=vec3(a0.zw,h.y); vec3 p2=vec3(a1.xy,h.z); vec3 p3=vec3(a1.zw,h.w);
+      vec4 norm=taylorInvSqrt(vec4(dot(p0,p0),dot(p1,p1),dot(p2,p2),dot(p3,p3)));
+      p0*=norm.x; p1*=norm.y; p2*=norm.z; p3*=norm.w;
+      vec4 m=max(0.6-vec4(dot(x0,x0),dot(x1,x1),dot(x2,x2),dot(x3,x3)),0.0);
+      m=m*m;
+      return 42.0*dot(m*m,vec4(dot(p0,x0),dot(p1,x1),dot(p2,x2),dot(p3,x3)));
+    }
+
+    // Iridescence via thin film approx
+    vec3 iridescence(float angle, float thickness) {
+      float n = 1.38;
+      float d = thickness;
+      // Simple multi-wave interference
+      vec3 wavelengths = vec3(650.0, 510.0, 475.0);
+      float cosT = sqrt(max(0.0, 1.0 - (1.0 - angle * angle) / (n * n)));
+      float OPD = 2.0 * n * d * cosT;
+      vec3 phase = 2.0 * 3.14159 * OPD / wavelengths + 3.14159;
+      vec3 interference = 0.5 + 0.5 * cos(phase);
+
+      // Enrich colors with more spectral sampling
+      float OPD2 = OPD * 1.1;
+      vec3 phase2 = 2.0 * 3.14159 * OPD2 / vec3(600.0, 490.0, 450.0) + 3.14159;
+      vec3 interference2 = 0.5 + 0.5 * cos(phase2);
+
+      return mix(interference, interference2, 0.3);
+    }
+
+    // Procedural oil texture
+    vec3 oilColor(vec2 uv, float time) {
+      // Multiple noise layers for oil swirl
+      float n1 = snoise(vec3(uv * 3.0, time * 0.15));
+      float n2 = snoise(vec3(uv * 6.0 + 50.0, time * 0.1));
+      float n3 = snoise(vec3(uv * 12.0 + 100.0, time * 0.05));
+
+      float thickness = 200.0 + 300.0 * (n1 * 0.5 + 0.5) + 100.0 * n2 + 50.0 * n3;
+
+      // Simulated view angle (varies across surface for flat plane)
+      float fakeAngle = 0.3 + 0.4 * (n1 * 0.5 + 0.5) + 0.3 * sin(uv.x * 3.14159);
+
+      vec3 irid = iridescence(fakeAngle, thickness);
+      return irid;
+    }
+
+    void main() {
+      vec2 uv = vUv;
+      float time = uTime;
+
+      // Read trail
+      vec4 trail = texture2D(uTrailTexture, uv);
+      float trailStrength = trail.r;
+      vec2 trailDir = trail.gb;
+
+      // Procedural flow direction
+      float flowAngle = snoise(vec3(uv * 2.0, time * 0.05)) * 3.14159;
+      vec2 flowDir = vec2(cos(flowAngle), sin(flowAngle)) * 0.5;
+
+      // Mouse trail disrupts the flow
+      flowDir -= trailDir * trailStrength * 2.0;
+
+      // Noise distortion
+      float nx = snoise(vec3(uv * 3.5, time * 0.12));
+      float ny = snoise(vec3(uv * 3.5 + 200.0, time * 0.12));
+      vec2 noiseOffset = vec2(nx, ny) * uNoiseAmplitude;
+
+      // Dual-phase sampling to avoid visible repetition
+      float phase1 = fract(time * uFlowSpeed + 0.5);
+      float phase2 = fract(time * uFlowSpeed + 1.0);
+      phase1 = 1.0 - phase1;
+      phase2 = 1.0 - phase2;
+
+      vec2 uv1 = uv + noiseOffset + flowDir * phase1 * 0.15;
+      vec2 uv2 = uv + noiseOffset + flowDir * phase2 * 0.15;
+
+      vec3 color1 = oilColor(uv1, time);
+      vec3 color2 = oilColor(uv2, time);
+
+      float flowLerp = abs((0.5 - phase1) / 0.5);
+      vec3 oilCol = mix(color1, color2, flowLerp);
+
+      // Enhance with trail - disturbed areas show different iridescence
+      float trailIridShift = trailStrength * 200.0;
+      vec3 trailColor = iridescence(0.5 + trailStrength * 0.3, 300.0 + trailIridShift);
+      oilCol = mix(oilCol, trailColor, trailStrength * 0.6);
+
+      // Apply intensity & add dark base
+      vec3 baseColor = vec3(0.01, 0.01, 0.015);
+
+      // Fake specular highlights
+      float highlight = pow(snoise(vec3(uv * 8.0, time * 0.2)) * 0.5 + 0.5, 8.0);
+
+      vec3 finalColor = baseColor + oilCol * uIridStrength;
+      finalColor += vec3(1.0, 0.98, 0.9) * highlight * 0.15;
+
+      // Vignette
+      vec2 vig = uv * (1.0 - uv);
+      float vigFactor = pow(vig.x * vig.y * 15.0, 0.5);
+      finalColor *= vigFactor;
+
+      // Tone map
+      finalColor = finalColor / (finalColor + 0.8);
+      finalColor = pow(finalColor, vec3(1.0/2.2));
+
+      gl_FragColor = vec4(finalColor, 1.0);
+    }
+  `
+});
+
+const oilQuad = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), oilMaterial);
+mainScene.add(oilQuad);
+const quadCamera = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1);
+
+// Mouse tracking
+let prevNormMouse = new THREE.Vector2(0.5, 0.5);
+let normMouse = new THREE.Vector2(0.5, 0.5);
+let smoothMouse = new THREE.Vector2(0.5, 0.5);
+
+window.addEventListener('pointermove', e => {
+  normMouse.set(e.clientX / innerWidth, 1.0 - e.clientY / innerHeight);
+});
+
+// Control bindings
+const params = {
+  flowSpeed: 0.08,
+  noiseAmp: 0.04,
+  iridStr: 1.5,
+  trailSize: 0.05,
+  trailDecay: 0.985,
+};
+const bind = (id, key, uniform, fmt) => {
+  const el = document.getElementById(id);
+  const vEl = document.getElementById('v_' + id);
+  el.addEventListener('input', () => {
+    const v = parseFloat(el.value);
+    params[key] = v;
+    if (uniform) uniform.value = v;
+    vEl.textContent = fmt(v);
+  });
+};
+bind('flowSpeed', 'flowSpeed', oilMaterial.uniforms.uFlowSpeed, v => v.toFixed(2));
+bind('noiseAmp', 'noiseAmp', oilMaterial.uniforms.uNoiseAmplitude, v => v.toFixed(3));
+bind('iridStr', 'iridStr', oilMaterial.uniforms.uIridStrength, v => v.toFixed(2));
+bind('trailSize', 'trailSize', trailMaterial.uniforms.uTrailRadius, v => v.toFixed(3));
+bind('trailDecay', 'trailDecay', trailMaterial.uniforms.uDecay, v => v.toFixed(3));
+
+function animate(t) {
+  requestAnimationFrame(animate);
+  const time = t * 0.001;
+
+  // Smooth mouse
+  smoothMouse.lerp(normMouse, 0.15);
+  const speed = smoothMouse.distanceTo(prevNormMouse) * 10;
+
+  // Update trail FBO
+  trailMaterial.uniforms.uPrevTrail.value = trailRT1.texture;
+  trailMaterial.uniforms.uMousePos.value.copy(smoothMouse);
+  trailMaterial.uniforms.uPrevMousePos.value.copy(prevNormMouse);
+  trailMaterial.uniforms.uMouseSpeed.value = Math.min(speed, 1.0);
+
+  renderer.setRenderTarget(trailRT2);
+  renderer.render(trailScene, trailCamera);
+  renderer.setRenderTarget(null);
+
+  // Swap
+  [trailRT1, trailRT2] = [trailRT2, trailRT1];
+
+  prevNormMouse.copy(smoothMouse);
+
+  // Render main
+  oilMaterial.uniforms.uTime.value = time;
+  oilMaterial.uniforms.uTrailTexture.value = trailRT1.texture;
+
+  renderer.render(mainScene, quadCamera);
+
+  // Cursor size
+  cursor.style.width = (24 + speed * 80) + 'px';
+  cursor.style.height = (24 + speed * 80) + 'px';
+}
+animate(0);
+
+window.addEventListener('resize', () => {
+  renderer.setSize(innerWidth, innerHeight);
+});
+</script>
+</body>
+</html>

@@ -1,0 +1,399 @@
+<!DOCTYPE html>
+<html lang="zh">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>方案三：Lookup Texture 薄膜干涉</title>
+<style>
+  @import url('https://fonts.googleapis.com/css2?family=Noto+Sans+SC:wght@300;500&family=JetBrains+Mono:wght@400&display=swap');
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+  body { background: #060610; color: #e0e0e0; font-family: 'Noto Sans SC', sans-serif; overflow: hidden; }
+  canvas { display: block; }
+  #info {
+    position: fixed; top: 0; left: 0; right: 0;
+    padding: 20px 30px;
+    background: linear-gradient(to bottom, rgba(6,6,16,0.95), transparent);
+    z-index: 10; pointer-events: none;
+  }
+  #info h1 {
+    font-size: 18px; font-weight: 500; letter-spacing: 1px;
+    background: linear-gradient(135deg, #22d3ee, #a78bfa, #fb7185);
+    -webkit-background-clip: text; -webkit-text-fill-color: transparent;
+    margin-bottom: 4px;
+  }
+  #info p { font-size: 12px; color: #888; font-family: 'JetBrains Mono', monospace; }
+  #lut-preview {
+    position: fixed; bottom: 20px; right: 20px;
+    background: rgba(15,15,25,0.92); border: 1px solid rgba(255,255,255,0.06);
+    border-radius: 12px; padding: 16px; z-index: 10;
+    backdrop-filter: blur(10px);
+  }
+  #lut-preview h3 {
+    font-size: 11px; color: #a78bfa; font-family: 'JetBrains Mono', monospace;
+    margin-bottom: 8px;
+  }
+  #lut-canvas { border-radius: 6px; display: block; }
+  #controls {
+    position: fixed; bottom: 20px; left: 20px;
+    background: rgba(15,15,25,0.92); border: 1px solid rgba(255,255,255,0.06);
+    border-radius: 12px; padding: 20px; z-index: 10;
+    backdrop-filter: blur(10px); min-width: 280px;
+  }
+  .ctrl-row {
+    display: flex; align-items: center; justify-content: space-between;
+    margin-bottom: 10px;
+  }
+  .ctrl-row:last-child { margin-bottom: 0; }
+  .ctrl-row label {
+    font-size: 11px; color: #aaa; font-family: 'JetBrains Mono', monospace;
+    min-width: 110px;
+  }
+  .ctrl-row input[type="range"] {
+    flex: 1; margin: 0 8px; accent-color: #a78bfa; height: 4px; cursor: pointer;
+  }
+  .ctrl-row .val {
+    font-size: 11px; color: #a78bfa; font-family: 'JetBrains Mono', monospace;
+    min-width: 50px; text-align: right;
+  }
+</style>
+</head>
+<body>
+<div id="info">
+  <h1>方案三 · Lookup Texture 预计算薄膜干涉</h1>
+  <p>CPU 预计算干涉色 → 1D Texture → Shader 查表 · 性能最优</p>
+</div>
+<div id="controls">
+  <div class="ctrl-row">
+    <label>thickness (nm)</label>
+    <input type="range" id="thickness" min="50" max="1200" step="5" value="400">
+    <span class="val" id="v_thickness">400</span>
+  </div>
+  <div class="ctrl-row">
+    <label>film IOR</label>
+    <input type="range" id="filmIOR" min="1.0" max="2.5" step="0.01" value="1.38">
+    <span class="val" id="v_filmIOR">1.38</span>
+  </div>
+  <div class="ctrl-row">
+    <label>base IOR</label>
+    <input type="range" id="baseIOR" min="1.0" max="3.0" step="0.01" value="1.5">
+    <span class="val" id="v_baseIOR">1.50</span>
+  </div>
+  <div class="ctrl-row">
+    <label>intensity</label>
+    <input type="range" id="intensity" min="0.1" max="3" step="0.05" value="1.5">
+    <span class="val" id="v_intensity">1.50</span>
+  </div>
+</div>
+<div id="lut-preview">
+  <h3>LUT Preview (cosθ → color)</h3>
+  <canvas id="lut-canvas" width="256" height="30"></canvas>
+</div>
+
+<script type="importmap">
+{
+  "imports": {
+    "three": "https://cdnjs.cloudflare.com/ajax/libs/three.js/r168/three.module.min.js"
+  }
+}
+</script>
+<script type="module">
+import * as THREE from 'three';
+
+// =============================================
+// ThinFilmFresnelMap: CPU-side LUT generation
+// Based on DerSchmale's approach (Belcour & Barla 2017)
+// =============================================
+class ThinFilmFresnelMap {
+  constructor(thickness, filmIOR, baseIOR, size = 256) {
+    this.size = size;
+    this.thickness = thickness;
+    this.filmIOR = filmIOR;
+    this.baseIOR = baseIOR;
+
+    this.data = new Uint8Array(size * 4);
+    this.texture = new THREE.DataTexture(this.data, size, 1, THREE.RGBAFormat);
+    this.texture.minFilter = THREE.LinearFilter;
+    this.texture.magFilter = THREE.LinearFilter;
+    this.texture.wrapS = THREE.ClampToEdgeWrapping;
+    this.texture.needsUpdate = true;
+
+    this.generate();
+  }
+
+  // Attempt spectral wavelength → sRGB (CIE 1931 approximation)
+  wavelengthToXYZ(lambda) {
+    let x, y, z;
+    const t1 = (lambda - 442.0) * ((lambda < 442.0) ? 0.0624 : 0.0374);
+    const t2 = (lambda - 599.8) * ((lambda < 599.8) ? 0.0264 : 0.0323);
+    const t3 = (lambda - 501.1) * ((lambda < 501.1) ? 0.0490 : 0.0382);
+    x = 0.362 * Math.exp(-0.5 * t1 * t1) + 1.056 * Math.exp(-0.5 * t2 * t2) - 0.065 * Math.exp(-0.5 * t3 * t3);
+
+    const t4 = (lambda - 568.8) * ((lambda < 568.8) ? 0.0213 : 0.0247);
+    const t5 = (lambda - 530.9) * ((lambda < 530.9) ? 0.0613 : 0.0322);
+    y = 0.821 * Math.exp(-0.5 * t4 * t4) + 0.286 * Math.exp(-0.5 * t5 * t5);
+
+    const t6 = (lambda - 437.0) * ((lambda < 437.0) ? 0.0845 : 0.0278);
+    const t7 = (lambda - 459.0) * ((lambda < 459.0) ? 0.0385 : 0.0725);
+    z = 1.217 * Math.exp(-0.5 * t6 * t6) + 0.681 * Math.exp(-0.5 * t7 * t7);
+
+    return [x, y, z];
+  }
+
+  xyzToRGB(x, y, z) {
+    let r =  3.2406 * x - 1.5372 * y - 0.4986 * z;
+    let g = -0.9689 * x + 1.8758 * y + 0.0415 * z;
+    let b =  0.0557 * x - 0.2040 * y + 1.0570 * z;
+    // Gamma
+    r = r > 0.0031308 ? 1.055 * Math.pow(r, 1/2.4) - 0.055 : 12.92 * r;
+    g = g > 0.0031308 ? 1.055 * Math.pow(g, 1/2.4) - 0.055 : 12.92 * g;
+    b = b > 0.0031308 ? 1.055 * Math.pow(b, 1/2.4) - 0.055 : 12.92 * b;
+    return [Math.max(0, Math.min(1, r)), Math.max(0, Math.min(1, g)), Math.max(0, Math.min(1, b))];
+  }
+
+  generate() {
+    const { size, thickness, filmIOR, baseIOR, data } = this;
+
+    for (let i = 0; i < size; i++) {
+      const cosTheta = i / (size - 1); // 0 = grazing, 1 = normal
+
+      let rTotal = 0, gTotal = 0, bTotal = 0;
+      const numSamples = 64;
+
+      for (let s = 0; s < numSamples; s++) {
+        const lambda = 380 + (400 * s / (numSamples - 1)); // nm
+
+        // Snell's law
+        const sinTheta = Math.sqrt(1 - cosTheta * cosTheta);
+        const sinThetaT = sinTheta / filmIOR;
+        const cosThetaT = Math.sqrt(Math.max(0, 1 - sinThetaT * sinThetaT));
+
+        // Optical path difference
+        const OPD = 2 * filmIOR * thickness * cosThetaT;
+
+        // Phase shift (with half-wave loss at interface)
+        const phase = (2 * Math.PI * OPD / lambda) + Math.PI;
+
+        // Fresnel reflectance (simplified)
+        const r01 = (filmIOR * cosTheta - 1 * cosThetaT) / (filmIOR * cosTheta + 1 * cosThetaT);
+        const r12 = (baseIOR * cosThetaT - filmIOR * cosThetaT) / (baseIOR * cosThetaT + filmIOR * cosThetaT);
+        const R = r01 * r01 + r12 * r12 + 2 * r01 * r12 * Math.cos(phase);
+
+        const [x, y, z] = this.wavelengthToXYZ(lambda);
+        const [r, g, b] = this.xyzToRGB(x, y, z);
+
+        rTotal += r * Math.max(0, R);
+        gTotal += g * Math.max(0, R);
+        bTotal += b * Math.max(0, R);
+      }
+
+      rTotal /= numSamples;
+      gTotal /= numSamples;
+      bTotal /= numSamples;
+
+      // Normalize and boost
+      const maxVal = Math.max(rTotal, gTotal, bTotal, 0.001);
+      const boost = 2.5;
+
+      data[i * 4 + 0] = Math.min(255, Math.floor((rTotal / maxVal) * boost * 255));
+      data[i * 4 + 1] = Math.min(255, Math.floor((gTotal / maxVal) * boost * 255));
+      data[i * 4 + 2] = Math.min(255, Math.floor((bTotal / maxVal) * boost * 255));
+      data[i * 4 + 3] = 255;
+    }
+
+    this.texture.needsUpdate = true;
+    this.drawPreview();
+  }
+
+  drawPreview() {
+    const canvas = document.getElementById('lut-canvas');
+    if (!canvas) return;
+    const ctx = canvas.getContext('2d');
+    const w = canvas.width, h = canvas.height;
+    for (let x = 0; x < w; x++) {
+      const i = Math.floor((x / w) * this.size);
+      const r = this.data[i * 4], g = this.data[i * 4 + 1], b = this.data[i * 4 + 2];
+      ctx.fillStyle = `rgb(${r},${g},${b})`;
+      ctx.fillRect(x, 0, 1, h);
+    }
+  }
+
+  update(thickness, filmIOR, baseIOR) {
+    this.thickness = thickness;
+    this.filmIOR = filmIOR;
+    this.baseIOR = baseIOR;
+    this.generate();
+  }
+}
+
+// =============================================
+// Three.js Scene
+// =============================================
+const vertShader = `
+  varying vec3 vNormal;
+  varying vec3 vViewDir;
+  varying vec2 vUv;
+  varying vec3 vWorldPos;
+
+  void main() {
+    vUv = uv;
+    vNormal = normalize(normalMatrix * normal);
+    vec4 wp = modelMatrix * vec4(position, 1.0);
+    vWorldPos = wp.xyz;
+    vViewDir = normalize(cameraPosition - wp.xyz);
+    gl_Position = projectionMatrix * viewMatrix * wp;
+  }
+`;
+
+const fragShader = `
+  precision highp float;
+
+  uniform sampler2D uLUT;
+  uniform float uTime;
+  uniform float uIntensity;
+  uniform vec3 uLightPos;
+
+  varying vec3 vNormal;
+  varying vec3 vViewDir;
+  varying vec2 vUv;
+  varying vec3 vWorldPos;
+
+  // Simple noise
+  float hash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+  float noise(vec2 p) {
+    vec2 i = floor(p), f = fract(p);
+    f = f * f * (3.0 - 2.0 * f);
+    return mix(mix(hash(i), hash(i + vec2(1,0)), f.x),
+               mix(hash(i + vec2(0,1)), hash(i + vec2(1,1)), f.x), f.y);
+  }
+  float fbm(vec2 p) {
+    float v = 0.0, a = 0.5;
+    for (int i = 0; i < 4; i++) { v += a * noise(p); p *= 2.0; a *= 0.5; }
+    return v;
+  }
+
+  void main() {
+    vec3 N = normalize(vNormal);
+    vec3 V = normalize(vViewDir);
+    vec3 L = normalize(uLightPos - vWorldPos);
+
+    // dot(V, N) as LUT index
+    float NdotV = max(dot(N, V), 0.0);
+
+    // Add noise-based variation to simulate varying thickness
+    float noiseVal = fbm(vUv * 4.0 + uTime * 0.1);
+    float lutCoord = clamp(NdotV + (noiseVal - 0.5) * 0.3, 0.0, 1.0);
+
+    // Sample the precomputed LUT
+    vec3 iridColor = texture2D(uLUT, vec2(lutCoord, 0.5)).rgb;
+
+    // Fresnel
+    float fresnel = pow(1.0 - NdotV, 3.0);
+
+    // Lighting
+    float NdotL = max(dot(N, L), 0.0);
+    vec3 H = normalize(V + L);
+    float spec = pow(max(dot(N, H), 0.0), 64.0);
+
+    // Base
+    vec3 base = vec3(0.02, 0.02, 0.025);
+
+    vec3 finalColor = base * (NdotL * 0.5 + 0.3);
+    finalColor += iridColor * fresnel * uIntensity;
+    finalColor += iridColor * NdotL * 0.5 * uIntensity;
+    finalColor += vec3(1.0) * spec * 0.5;
+
+    // Tone map
+    finalColor = finalColor / (finalColor + 1.0);
+    finalColor = pow(finalColor, vec3(1.0/2.2));
+
+    gl_FragColor = vec4(finalColor, 1.0);
+  }
+`;
+
+const scene = new THREE.Scene();
+const camera = new THREE.PerspectiveCamera(45, innerWidth / innerHeight, 0.1, 100);
+camera.position.set(0, 1.5, 5);
+
+const renderer = new THREE.WebGLRenderer({ antialias: true });
+renderer.setSize(innerWidth, innerHeight);
+renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+document.body.appendChild(renderer.domElement);
+
+// Create LUT
+const filmMap = new ThinFilmFresnelMap(400, 1.38, 1.5, 256);
+
+const uniforms = {
+  uLUT: { value: filmMap.texture },
+  uTime: { value: 0 },
+  uIntensity: { value: 1.5 },
+  uLightPos: { value: new THREE.Vector3(5, 5, 5) },
+};
+
+const mat = new THREE.ShaderMaterial({ vertexShader: vertShader, fragmentShader: fragShader, uniforms });
+
+// Objects
+const sphere = new THREE.Mesh(new THREE.SphereGeometry(1.2, 128, 128), mat);
+sphere.position.set(-2, 0.5, 0);
+scene.add(sphere);
+
+const torusKnot = new THREE.Mesh(new THREE.TorusKnotGeometry(0.8, 0.3, 200, 32), mat);
+torusKnot.position.set(2, 0.5, 0);
+scene.add(torusKnot);
+
+const plane = new THREE.Mesh(new THREE.PlaneGeometry(14, 14, 1, 1), mat);
+plane.rotation.x = -Math.PI / 2;
+plane.position.y = -1;
+scene.add(plane);
+
+// Orbit controls
+let isDrag = false, pMouse = {x:0,y:0}, rot = {x:0.3, y:0}, dist = 6;
+renderer.domElement.addEventListener('pointerdown', e => { isDrag = true; pMouse = {x:e.clientX, y:e.clientY}; });
+window.addEventListener('pointerup', () => isDrag = false);
+window.addEventListener('pointermove', e => {
+  if (!isDrag) return;
+  rot.y += (e.clientX - pMouse.x) * 0.005;
+  rot.x += (e.clientY - pMouse.y) * 0.005;
+  rot.x = Math.max(-0.2, Math.min(1.4, rot.x));
+  pMouse = {x:e.clientX, y:e.clientY};
+});
+renderer.domElement.addEventListener('wheel', e => { dist += e.deltaY * 0.005; dist = Math.max(2, Math.min(12, dist)); });
+
+// Controls
+const bind = (id, fn, fmt) => {
+  const el = document.getElementById(id);
+  const vEl = document.getElementById('v_' + id);
+  el.addEventListener('input', () => { const v = parseFloat(el.value); fn(v); vEl.textContent = fmt(v); });
+};
+bind('thickness', v => filmMap.update(v, filmMap.filmIOR, filmMap.baseIOR), v => v.toFixed(0));
+bind('filmIOR', v => filmMap.update(filmMap.thickness, v, filmMap.baseIOR), v => v.toFixed(2));
+bind('baseIOR', v => filmMap.update(filmMap.thickness, filmMap.filmIOR, v), v => v.toFixed(2));
+bind('intensity', v => uniforms.uIntensity.value = v, v => v.toFixed(2));
+
+function animate(t) {
+  requestAnimationFrame(animate);
+  uniforms.uTime.value = t * 0.001;
+  
+  sphere.rotation.y = t * 0.0002;
+  torusKnot.rotation.x = t * 0.0003;
+  torusKnot.rotation.y = t * 0.0002;
+
+  camera.position.x = Math.sin(rot.y) * Math.cos(rot.x) * dist;
+  camera.position.y = Math.sin(rot.x) * dist;
+  camera.position.z = Math.cos(rot.y) * Math.cos(rot.x) * dist;
+  camera.lookAt(0, 0, 0);
+
+  uniforms.uLightPos.value.x = Math.sin(t * 0.0004) * 6;
+  uniforms.uLightPos.value.z = Math.cos(t * 0.0004) * 6;
+
+  renderer.render(scene, camera);
+}
+animate(0);
+
+window.addEventListener('resize', () => {
+  camera.aspect = innerWidth / innerHeight;
+  camera.updateProjectionMatrix();
+  renderer.setSize(innerWidth, innerHeight);
+});
+</script>
+</body>
+</html>
