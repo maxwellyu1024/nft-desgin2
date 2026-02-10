@@ -68,6 +68,18 @@ const testPages = [
         description: "3D 彩虹气泡，薄膜干涉 + 菲涅尔效果，从底部持续上浮",
         status: "completed",
       },
+      {
+        name: "浮动气泡 V2",
+        path: "/background/floating-bubbles-v2",
+        description: "优化版：Fresnel 环境反射 + 不规则油膜斑块 + 更透明",
+        status: "completed",
+      },
+      {
+        name: "浮动气泡 V3",
+        path: "/background/floating-bubbles-v3",
+        description: "2D 气泡效果：Voronoi/Cells 算法 + 多层气泡组合",
+        status: "completed",
+      },
       // { name: "粒子效果 1", path: "/background/particles1", description: "待添加", status: "pending" },
       // { name: "几何动画 1", path: "/background/geometry1", description: "待添加", status: "pending" },
     ],
