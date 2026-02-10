@@ -62,6 +62,12 @@ const testPages = [
         description: "多彩 blob 流体动画，7 色有机运动",
         status: "completed",
       },
+      {
+        name: "浮动气泡",
+        path: "/background/floating-bubbles",
+        description: "3D 彩虹气泡，薄膜干涉 + 菲涅尔效果，从底部持续上浮",
+        status: "completed",
+      },
       // { name: "粒子效果 1", path: "/background/particles1", description: "待添加", status: "pending" },
       // { name: "几何动画 1", path: "/background/geometry1", description: "待添加", status: "pending" },
     ],

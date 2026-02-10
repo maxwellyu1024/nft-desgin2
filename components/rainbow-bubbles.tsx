@@ -19,7 +19,7 @@ const fragmentShader = /* glsl */ `
   varying vec2 vUv;
 
   #define PI 3.14159265359
-  #define NUM_BUBBLES 12
+  #define NUM_BUBBLES 6
 
   // ---- Hash ----
   vec2 hash2(vec2 p) {
@@ -96,8 +96,8 @@ const fragmentShader = /* glsl */ `
       0.5 + 0.5 * sin(rainbowAngle * 6.28 + b.phase + 4.189)
     );
 
-    // Blend iridescence and rainbow
-    vec3 surfColor = mix(iriColor, rainbowShift, 0.4) * (0.3 + 0.7 * fresnel);
+    // Blend iridescence and rainbow - much brighter
+    vec3 surfColor = mix(iriColor, rainbowShift, 0.5) * (0.6 + 0.8 * fresnel);
 
     // Specular highlight (bright reflection spot)
     vec2 lightDir = normalize(vec2(0.4, 0.6));
@@ -113,16 +113,16 @@ const fragmentShader = /* glsl */ `
     float rim = pow(fresnel, 3.0);
     vec3 rimColor = iriColor * 0.6;
 
-    // Compose bubble
-    vec3 bubbleColor = surfColor * 0.6 + rimColor * rim + vec3(spec + spec2);
+    // Compose bubble - brighter colors
+    vec3 bubbleColor = surfColor * 1.2 + rimColor * rim * 1.5 + vec3(spec + spec2) * 1.2;
 
-    // Transparency: more transparent in center, more opaque at edges
-    float alpha = inside * (0.15 + 0.65 * fresnel);
+    // Transparency: more visible like design
+    float alpha = inside * (0.4 + 0.5 * fresnel);
 
-    // Add outer glow
-    vec3 glowColor = iriColor * glowStrength;
+    // Add bright outer glow
+    vec3 glowColor = iriColor * glowStrength * 2.0;
 
-    return vec4(bubbleColor * alpha + glowColor, alpha + glowStrength);
+    return vec4(bubbleColor * alpha + glowColor, alpha + glowStrength * 1.5);
   }
 
   void main() {
@@ -132,35 +132,35 @@ const fragmentShader = /* glsl */ `
 
     float t = uTime * 0.06;
 
-    // Dark base background
-    vec3 bg = vec3(0.01, 0.01, 0.03);
+    // Deep purple/blue base background like design
+    vec3 bg = vec3(0.05, 0.02, 0.12);
 
-    // Subtle background gradient
-    bg += vec3(0.02, 0.01, 0.04) * (1.0 - length(uv - 0.5));
+    // Purple gradient
+    bg += vec3(0.08, 0.03, 0.15) * (1.0 - length(uv - 0.5) * 0.8);
 
-    // Very faint background noise for depth
-    float bgn = noise(uv * 8.0 + t);
-    bg += vec3(0.01, 0.005, 0.02) * bgn;
+    // Background noise for depth
+    float bgn = noise(uv * 6.0 + t);
+    bg += vec3(0.03, 0.01, 0.06) * bgn;
 
     vec3 color = bg;
     float totalAlpha = 0.0;
 
-    // --- Generate bubbles with procedural animation ---
+    // --- Generate large bubbles like design reference ---
     for (int i = 0; i < NUM_BUBBLES; i++) {
       float fi = float(i);
       float seed = fi * 7.13;
 
-      // Size varies per bubble
-      float radius = 0.06 + 0.10 * hash1(seed + 1.0);
+      // Large bubble sizes like design
+      float radius = 0.25 + 0.20 * hash1(seed + 1.0);
 
-      // Gentle floating motion - each bubble follows its own orbit
-      float speed = 0.4 + 0.3 * hash1(seed + 2.0);
-      float orbitX = 0.15 + 0.12 * hash1(seed + 3.0);
-      float orbitY = 0.12 + 0.10 * hash1(seed + 4.0);
+      // Slow floating motion
+      float speed = 0.2 + 0.15 * hash1(seed + 2.0);
+      float orbitX = 0.1 + 0.08 * hash1(seed + 3.0);
+      float orbitY = 0.08 + 0.06 * hash1(seed + 4.0);
 
       vec2 basePos = vec2(
-        hash1(seed + 5.0) * aspect,
-        hash1(seed + 6.0)
+        0.1 + hash1(seed + 5.0) * (aspect - 0.2),
+        0.1 + hash1(seed + 6.0) * 0.8
       );
 
       vec2 center = basePos + vec2(
@@ -169,7 +169,7 @@ const fragmentShader = /* glsl */ `
       );
 
       // Slow breathing - radius pulses
-      float r = radius + 0.015 * sin(t * 1.5 + fi * 3.0);
+      float r = radius + 0.03 * sin(t * 1.0 + fi * 3.0);
 
       Bubble b;
       b.center = center;

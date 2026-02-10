@@ -72,17 +72,17 @@ const fragmentShader = /* glsl */ `
 
     float t = uTime * 0.08;
 
-    // Dark navy base
-    vec3 darkBase = vec3(0.02, 0.015, 0.06);
+    // Deep purple base like design
+    vec3 darkBase = vec3(0.06, 0.02, 0.15);
 
-    // --- Define rainbow blob colors ---
-    vec3 cyan     = vec3(0.0, 0.85, 0.95);
-    vec3 magenta  = vec3(0.9, 0.05, 0.7);
-    vec3 violet   = vec3(0.55, 0.1, 0.95);
-    vec3 neonGreen= vec3(0.15, 0.95, 0.5);
-    vec3 hotPink  = vec3(1.0, 0.15, 0.55);
-    vec3 deepBlue = vec3(0.1, 0.15, 0.85);
-    vec3 orange   = vec3(0.95, 0.5, 0.1);
+    // --- Bright rainbow blob colors like design ---
+    vec3 cyan     = vec3(0.0, 1.0, 1.0);
+    vec3 magenta  = vec3(1.0, 0.1, 0.8);
+    vec3 violet   = vec3(0.7, 0.2, 1.0);
+    vec3 neonGreen= vec3(0.2, 1.0, 0.6);
+    vec3 hotPink  = vec3(1.0, 0.2, 0.6);
+    vec3 deepBlue = vec3(0.2, 0.3, 1.0);
+    vec3 orange   = vec3(1.0, 0.6, 0.1);
 
     // --- Animated blob positions (slow organic motion) ---
     // Each blob drifts independently using noise-based offsets
@@ -122,43 +122,44 @@ const fragmentShader = /* glsl */ `
     );
     vec2 wp = p + warp * 0.12;
 
-    // --- Blob masks (varying sizes and softness) ---
-    float b1 = blob(wp, c1, 0.18 + 0.04 * sin(t * 1.5), 0.15);
-    float b2 = blob(wp, c2, 0.22 + 0.03 * cos(t * 1.2), 0.18);
-    float b3 = blob(wp, c3, 0.16 + 0.05 * sin(t * 0.8 + 1.0), 0.14);
-    float b4 = blob(wp, c4, 0.20 + 0.04 * cos(t * 1.0 + 2.0), 0.16);
-    float b5 = blob(wp, c5, 0.25 + 0.05 * sin(t * 0.6 + 3.0), 0.20);
-    float b6 = blob(wp, c6, 0.15 + 0.03 * cos(t * 1.3 + 4.0), 0.13);
-    float b7 = blob(wp, c7, 0.19 + 0.04 * sin(t * 0.9 + 5.0), 0.17);
+    // --- Large blob masks like design ---
+    float b1 = blob(wp, c1, 0.35 + 0.06 * sin(t * 1.5), 0.25);
+    float b2 = blob(wp, c2, 0.40 + 0.05 * cos(t * 1.2), 0.30);
+    float b3 = blob(wp, c3, 0.30 + 0.07 * sin(t * 0.8 + 1.0), 0.22);
+    float b4 = blob(wp, c4, 0.38 + 0.06 * cos(t * 1.0 + 2.0), 0.28);
+    float b5 = blob(wp, c5, 0.45 + 0.08 * sin(t * 0.6 + 3.0), 0.35);
+    float b6 = blob(wp, c6, 0.28 + 0.05 * cos(t * 1.3 + 4.0), 0.20);
+    float b7 = blob(wp, c7, 0.35 + 0.06 * sin(t * 0.9 + 5.0), 0.26);
 
-    // --- Composite blobs additively ---
+    // --- Composite blobs - brighter like design ---
     vec3 color = darkBase;
-    color += cyan     * b1 * 0.6;
-    color += magenta  * b2 * 0.55;
-    color += neonGreen* b3 * 0.5;
-    color += violet   * b4 * 0.5;
-    color += hotPink  * b5 * 0.45;
-    color += deepBlue * b6 * 0.4;
-    color += orange   * b7 * 0.35;
+    color += cyan     * b1 * 0.9;
+    color += magenta  * b2 * 0.85;
+    color += neonGreen* b3 * 0.8;
+    color += violet   * b4 * 0.8;
+    color += hotPink  * b5 * 0.75;
+    color += deepBlue * b6 * 0.7;
+    color += orange   * b7 * 0.6;
 
-    // Where blobs overlap, add extra brightness and shift toward white
+    // Where blobs overlap, add extra brightness
     float totalBlob = b1 + b2 + b3 + b4 + b5 + b6 + b7;
-    float overlap = smoothstep(0.8, 1.6, totalBlob);
-    color += vec3(0.15, 0.1, 0.2) * overlap;
+    float overlap = smoothstep(0.6, 1.4, totalBlob);
+    color += vec3(0.25, 0.15, 0.35) * overlap;
 
-    // Internal glow - brighter cores
-    color += cyan    * pow(b1, 3.0) * 0.4;
-    color += magenta * pow(b2, 3.0) * 0.35;
-    color += neonGreen * pow(b3, 3.0) * 0.3;
-    color += violet  * pow(b4, 3.0) * 0.3;
+    // Internal glow - much brighter cores like design
+    color += cyan    * pow(b1, 2.0) * 0.6;
+    color += magenta * pow(b2, 2.0) * 0.55;
+    color += neonGreen * pow(b3, 2.0) * 0.5;
+    color += violet  * pow(b4, 2.0) * 0.5;
+    color += hotPink * pow(b5, 2.0) * 0.45;
 
     // Atmospheric background noise for depth
-    float bgNoise = fbm(p * 3.0 + t * 0.15);
-    color += vec3(0.03, 0.01, 0.06) * smoothstep(-0.3, 0.4, bgNoise);
+    float bgNoise = fbm(p * 2.5 + t * 0.12);
+    color += vec3(0.05, 0.02, 0.10) * smoothstep(-0.3, 0.4, bgNoise);
 
-    // Subtle vignette
+    // Softer vignette
     float dist = length(uv - 0.5);
-    float vignette = 1.0 - smoothstep(0.4, 1.0, dist);
+    float vignette = 1.0 - smoothstep(0.5, 1.1, dist);
     color *= vignette;
 
     gl_FragColor = vec4(color, 1.0);
