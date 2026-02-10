@@ -32,6 +32,12 @@ const testPages = [
         description: "动态流体渐变，Simplex Noise + FBM 实现",
         status: "completed",
       },
+      {
+        name: "霓虹星云",
+        path: "/background/neon-nebula",
+        description: "Domain Warping 流体星云，FBM + 赛博朋克配色",
+        status: "completed",
+      },
       // { name: "粒子效果 1", path: "/background/particles1", description: "待添加", status: "pending" },
       // { name: "几何动画 1", path: "/background/geometry1", description: "待添加", status: "pending" },
     ],
