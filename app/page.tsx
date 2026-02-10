@@ -125,6 +125,13 @@ const testPages = [
         status: "completed",
         screenshot: "/screenshots/liquid-glass-v3.png",
       },
+      {
+        name: "流体玻璃 V4",
+        path: "/background/liquid-glass-v4",
+        description: "neon-nebula-v3 背景 + 纯透明流体 + 四边运动",
+        status: "completed",
+        screenshot: "/screenshots/liquid-glass-v4.png",
+      },
     ],
   },
   {
