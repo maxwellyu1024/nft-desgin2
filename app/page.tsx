@@ -44,6 +44,12 @@ const testPages = [
         description: "熔岩灯效果，双层 Domain Warping + 洋红/霓虹绿配色",
         status: "completed",
       },
+      {
+        name: "霓虹星云 V3",
+        path: "/background/neon-nebula-v3",
+        description: "彩虹流体边缘，参考 bg.png 配色方案",
+        status: "completed",
+      },
       // { name: "粒子效果 1", path: "/background/particles1", description: "待添加", status: "pending" },
       // { name: "几何动画 1", path: "/background/geometry1", description: "待添加", status: "pending" },
     ],
