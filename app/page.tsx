@@ -86,6 +86,12 @@ const testPages = [
         description: "V3 优化版：减弱镜面反光和光晕效果",
         status: "completed",
       },
+      {
+        name: "浮动气泡 V5",
+        path: "/background/floating-bubbles-v5",
+        description: "纯 Fresnel 折射反射，无光斑，CubeCamera 环境映射",
+        status: "completed",
+      },
       // { name: "粒子效果 1", path: "/background/particles1", description: "待添加", status: "pending" },
       // { name: "几何动画 1", path: "/background/geometry1", description: "待添加", status: "pending" },
     ],
