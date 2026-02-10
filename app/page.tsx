@@ -104,6 +104,13 @@ const testPages = [
         status: "completed",
         screenshot: "/screenshots/floating-bubbles-v5.png",
       },
+      {
+        name: "流体玻璃",
+        path: "/background/liquid-glass",
+        description: "Rapier 物理引擎 + MarchingCubes 流体融合 + 玻璃材质",
+        status: "completed",
+        screenshot: "/screenshots/liquid-glass.png",
+      },
     ],
   },
   {
