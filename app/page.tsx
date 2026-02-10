@@ -50,6 +50,18 @@ const testPages = [
         description: "彩虹流体边缘，参考 bg.png 配色方案",
         status: "completed",
       },
+      {
+        name: "彩虹气泡",
+        path: "/background/rainbow-bubbles",
+        description: "薄膜干涉彩虹气泡，带虹彩反射效果",
+        status: "completed",
+      },
+      {
+        name: "彩虹流体",
+        path: "/background/rainbow-fluid",
+        description: "多彩 blob 流体动画，7 色有机运动",
+        status: "completed",
+      },
       // { name: "粒子效果 1", path: "/background/particles1", description: "待添加", status: "pending" },
       // { name: "几何动画 1", path: "/background/geometry1", description: "待添加", status: "pending" },
     ],
