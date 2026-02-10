@@ -1,4 +1,5 @@
 import Link from "next/link";
+import Image from "next/image";
 
 // 测试页面配置
 const testPages = [
@@ -11,9 +12,8 @@ const testPages = [
         path: "/home/design1",
         description: "3D 背景 + 卡片轮播 + 完整布局",
         status: "completed",
+        screenshot: "/screenshots/design1.png",
       },
-      // { name: "设计方案 2", path: "/home/design2", description: "待添加", status: "pending" },
-      // { name: "设计方案 3", path: "/home/design3", description: "待添加", status: "pending" },
     ],
   },
   {
@@ -25,92 +25,96 @@ const testPages = [
         path: "/background/spacetime-crack",
         description: "3D 碎片化背景，Three.js + shader 实现",
         status: "completed",
+        screenshot: "/screenshots/spacetime-crack.png",
       },
       {
         name: "霓虹流体",
         path: "/background/neon-fluid",
         description: "动态流体渐变，Simplex Noise + FBM 实现",
         status: "completed",
+        screenshot: "/screenshots/neon-fluid.png",
       },
       {
         name: "霓虹星云",
         path: "/background/neon-nebula",
         description: "Domain Warping 流体星云，FBM + 赛博朋克配色",
         status: "completed",
+        screenshot: "/screenshots/neon-nebula.png",
       },
       {
         name: "霓虹星云 V2",
         path: "/background/neon-nebula-v2",
         description: "熔岩灯效果，双层 Domain Warping + 洋红/霓虹绿配色",
         status: "completed",
+        screenshot: "/screenshots/neon-nebula-v2.png",
       },
       {
         name: "霓虹星云 V3",
         path: "/background/neon-nebula-v3",
         description: "彩虹流体边缘，参考 bg.png 配色方案",
         status: "completed",
+        screenshot: "/screenshots/neon-nebula-v3.png",
       },
       {
         name: "彩虹气泡",
         path: "/background/rainbow-bubbles",
         description: "薄膜干涉彩虹气泡，带虹彩反射效果",
         status: "completed",
+        screenshot: "/screenshots/rainbow-bubbles.png",
       },
       {
         name: "彩虹流体",
         path: "/background/rainbow-fluid",
         description: "多彩 blob 流体动画，7 色有机运动",
         status: "completed",
+        screenshot: "/screenshots/rainbow-fluid.png",
       },
       {
         name: "浮动气泡",
         path: "/background/floating-bubbles",
         description: "3D 彩虹气泡，薄膜干涉 + 菲涅尔效果，从底部持续上浮",
         status: "completed",
+        screenshot: "/screenshots/floating-bubbles.png",
       },
       {
         name: "浮动气泡 V2",
         path: "/background/floating-bubbles-v2",
         description: "优化版：Fresnel 环境反射 + 不规则油膜斑块 + 更透明",
         status: "completed",
+        screenshot: "/screenshots/floating-bubbles-v2.png",
       },
       {
         name: "浮动气泡 V3",
         path: "/background/floating-bubbles-v3",
         description: "2D 气泡效果：Voronoi/Cells 算法 + 多层气泡组合",
         status: "completed",
+        screenshot: "/screenshots/floating-bubbles-v3.png",
       },
       {
         name: "浮动气泡 V4",
         path: "/background/floating-bubbles-v4",
         description: "V3 优化版：减弱镜面反光和光晕效果",
         status: "completed",
+        screenshot: "/screenshots/floating-bubbles-v4.png",
       },
       {
         name: "浮动气泡 V5",
         path: "/background/floating-bubbles-v5",
         description: "纯 Fresnel 折射反射，无光斑，CubeCamera 环境映射",
         status: "completed",
+        screenshot: "/screenshots/floating-bubbles-v5.png",
       },
-      // { name: "粒子效果 1", path: "/background/particles1", description: "待添加", status: "pending" },
-      // { name: "几何动画 1", path: "/background/geometry1", description: "待添加", status: "pending" },
     ],
   },
   {
     category: "盲盒设计",
     description: "NFT 盲盒开箱动画和交互效果",
-    pages: [
-      // { name: "盲盒设计 1", path: "/blindbox/design1", description: "待添加", status: "pending" },
-      // { name: "盲盒设计 2", path: "/blindbox/design2", description: "待添加", status: "pending" },
-    ],
+    pages: [],
   },
   {
     category: "组件特效",
     description: "单独组件的动画和交互效果测试",
-    pages: [
-      // { name: "卡片悬浮效果", path: "/effects/card-hover", description: "待添加", status: "pending" },
-      // { name: "按钮动画", path: "/effects/buttons", description: "待添加", status: "pending" },
-    ],
+    pages: [],
   },
 ];
 
@@ -140,43 +144,59 @@ export default function TestIndexPage() {
               </div>
 
               {category.pages.length > 0 ? (
-                <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-3">
+                <div className="grid gap-6 md:grid-cols-2 lg:grid-cols-3">
                   {category.pages.map((page) => (
                     <Link
                       key={page.path}
                       href={page.path}
-                      className="group block p-5 bg-white/5 hover:bg-white/10 rounded-xl border border-white/10 hover:border-purple-500/50 transition-all duration-300"
+                      className="group block bg-white/5 hover:bg-white/10 rounded-xl border border-white/10 hover:border-purple-500/50 transition-all duration-300 overflow-hidden"
                     >
-                      <div className="flex items-start justify-between mb-3">
-                        <h3 className="text-lg font-semibold text-white group-hover:text-purple-400 transition-colors">
-                          {page.name}
-                        </h3>
-                        <span
-                          className={`px-2 py-1 text-xs rounded-full ${
-                            page.status === "completed"
-                              ? "bg-green-500/20 text-green-400"
-                              : "bg-yellow-500/20 text-yellow-400"
-                          }`}
-                        >
-                          {page.status === "completed" ? "已完成" : "开发中"}
-                        </span>
-                      </div>
-                      <p className="text-sm text-gray-400">{page.description}</p>
-                      <div className="mt-4 flex items-center text-purple-400 text-sm">
-                        <span>查看效果</span>
-                        <svg
-                          className="w-4 h-4 ml-1 group-hover:translate-x-1 transition-transform"
-                          fill="none"
-                          stroke="currentColor"
-                          viewBox="0 0 24 24"
-                        >
-                          <path
-                            strokeLinecap="round"
-                            strokeLinejoin="round"
-                            strokeWidth={2}
-                            d="M9 5l7 7-7 7"
+                      {/* 截图预览 */}
+                      {page.screenshot && (
+                        <div className="relative aspect-video overflow-hidden">
+                          <Image
+                            src={page.screenshot}
+                            alt={page.name}
+                            fill
+                            className="object-cover group-hover:scale-105 transition-transform duration-500"
                           />
-                        </svg>
+                          <div className="absolute inset-0 bg-gradient-to-t from-black/60 to-transparent" />
+                        </div>
+                      )}
+
+                      {/* 文字内容 */}
+                      <div className="p-5">
+                        <div className="flex items-start justify-between mb-3">
+                          <h3 className="text-lg font-semibold text-white group-hover:text-purple-400 transition-colors">
+                            {page.name}
+                          </h3>
+                          <span
+                            className={`px-2 py-1 text-xs rounded-full ${
+                              page.status === "completed"
+                                ? "bg-green-500/20 text-green-400"
+                                : "bg-yellow-500/20 text-yellow-400"
+                            }`}
+                          >
+                            {page.status === "completed" ? "已完成" : "开发中"}
+                          </span>
+                        </div>
+                        <p className="text-sm text-gray-400 line-clamp-2">{page.description}</p>
+                        <div className="mt-4 flex items-center text-purple-400 text-sm">
+                          <span>查看效果</span>
+                          <svg
+                            className="w-4 h-4 ml-1 group-hover:translate-x-1 transition-transform"
+                            fill="none"
+                            stroke="currentColor"
+                            viewBox="0 0 24 24"
+                          >
+                            <path
+                              strokeLinecap="round"
+                              strokeLinejoin="round"
+                              strokeWidth={2}
+                              d="M9 5l7 7-7 7"
+                            />
+                          </svg>
+                        </div>
                       </div>
                     </Link>
                   ))}
