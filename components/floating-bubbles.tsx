@@ -9,9 +9,11 @@ const bubbleVertexShader = /* glsl */ `
   varying vec3 vViewDir;
   varying vec3 vWorldPos;
   varying vec2 vUv;
+  varying vec3 vPosition;
 
   void main() {
     vUv = uv;
+    vPosition = position;
     vec4 worldPos = modelMatrix * vec4(position, 1.0);
     vWorldPos = worldPos.xyz;
     vNormal = normalize(normalMatrix * normal);
@@ -20,29 +22,71 @@ const bubbleVertexShader = /* glsl */ `
   }
 `
 
-// 气泡片段着色器 - 薄膜干涉 + 菲涅尔 + 高光
+// 气泡片段着色器 - 流动七彩油膜效果
 const bubbleFragmentShader = /* glsl */ `
   uniform float uTime;
   uniform float uOpacity;
   uniform float uFilmThickness;
   uniform vec3 uLightDir;
   uniform float uRainbowIntensity;
+  uniform float uFlowSpeed;
 
   varying vec3 vNormal;
   varying vec3 vViewDir;
   varying vec2 vUv;
   varying vec3 vWorldPos;
+  varying vec3 vPosition;
 
-  // 薄膜干涉色彩
-  vec3 thinFilmInterference(float cosTheta, float thickness) {
-    float delta = thickness * cosTheta * 2.0;
-    float r = 0.5 + 0.5 * cos(delta * 12.0 + 0.0);
-    float g = 0.5 + 0.5 * cos(delta * 12.0 + 2.094);
-    float b = 0.5 + 0.5 * cos(delta * 12.0 + 4.189);
-    return vec3(r, g, b);
+  #define PI 3.14159265359
+
+  // 2D 噪声函数
+  vec2 hash2(vec2 p) {
+    p = vec2(dot(p, vec2(127.1, 311.7)), dot(p, vec2(269.5, 183.3)));
+    return -1.0 + 2.0 * fract(sin(p) * 43758.5453123);
   }
 
-  // 菲涅尔
+  float noise(vec2 p) {
+    vec2 i = floor(p);
+    vec2 f = fract(p);
+    vec2 u = f * f * (3.0 - 2.0 * f);
+
+    return mix(mix(dot(hash2(i + vec2(0.0, 0.0)), f - vec2(0.0, 0.0)),
+                   dot(hash2(i + vec2(1.0, 0.0)), f - vec2(1.0, 0.0)), u.x),
+               mix(dot(hash2(i + vec2(0.0, 1.0)), f - vec2(0.0, 1.0)),
+                   dot(hash2(i + vec2(1.0, 1.0)), f - vec2(1.0, 1.0)), u.x), u.y);
+  }
+
+  // FBM 分形噪声
+  float fbm(vec2 p) {
+    float value = 0.0;
+    float amplitude = 0.5;
+    for (int i = 0; i < 4; i++) {
+      value += amplitude * noise(p);
+      p *= 2.0;
+      amplitude *= 0.5;
+    }
+    return value;
+  }
+
+  // 薄膜干涉 - 增强的七彩效果
+  vec3 thinFilmInterference(float cosTheta, float thickness) {
+    // 更丰富的彩虹色相位
+    float delta = thickness * cosTheta * 2.0;
+
+    // 七彩渐变：红橙黄绿青蓝紫
+    float r = 0.5 + 0.5 * cos(delta * 8.0 + 0.0);
+    float g = 0.5 + 0.5 * cos(delta * 8.0 + 2.094);
+    float b = 0.5 + 0.5 * cos(delta * 8.0 + 4.189);
+
+    // 增加色彩饱和度
+    vec3 color = vec3(r, g, b);
+    float luminance = dot(color, vec3(0.299, 0.587, 0.114));
+    color = mix(vec3(luminance), color, 1.5);
+
+    return clamp(color, 0.0, 1.0);
+  }
+
+  // 菲涅尔效应
   float fresnel(vec3 normal, vec3 viewDir, float power) {
     return pow(1.0 - max(dot(normal, viewDir), 0.0), power);
   }
@@ -52,103 +96,99 @@ const bubbleFragmentShader = /* glsl */ `
     vec3 V = normalize(vViewDir);
     vec3 L = normalize(uLightDir);
 
-    float fres = fresnel(N, V, 2.5);
+    // 基于球面位置计算流动UV
+    float theta = atan(vPosition.z, vPosition.x);
+    float phi = acos(vPosition.y / length(vPosition));
+    vec2 sphereUV = vec2(theta / (2.0 * PI) + 0.5, phi / PI);
 
-    float cosTheta = dot(N, V);
-    float thickness = uFilmThickness + sin(uTime * 0.5 + vWorldPos.y * 0.3) * 0.15;
-    vec3 filmColor = thinFilmInterference(cosTheta, thickness);
-
-    float skyFactor = N.y * 0.5 + 0.5;
-    vec3 envColor = mix(
-      vec3(0.05, 0.08, 0.15),
-      vec3(0.15, 0.2, 0.4),
-      skyFactor
+    // 流动扭曲
+    float flowTime = uTime * uFlowSpeed;
+    vec2 flow1 = vec2(
+      fbm(sphereUV * 3.0 + vec2(flowTime * 0.3, flowTime * 0.2)),
+      fbm(sphereUV * 3.0 + vec2(flowTime * 0.2, -flowTime * 0.25) + 100.0)
+    );
+    vec2 flow2 = vec2(
+      fbm(sphereUV * 5.0 - vec2(flowTime * 0.15, flowTime * 0.35) + 50.0),
+      fbm(sphereUV * 5.0 + vec2(-flowTime * 0.2, flowTime * 0.15) + 150.0)
     );
 
+    // 组合流动效果
+    vec2 distortedUV = sphereUV + flow1 * 0.15 + flow2 * 0.1;
+
+    // 菲涅尔
+    float fres = fresnel(N, V, 2.0);
+
+    // 动态厚度 - 模拟油膜流动
+    float baseThickness = uFilmThickness;
+    float flowNoise = fbm(distortedUV * 4.0 + flowTime * 0.5);
+    float thickness = baseThickness + flowNoise * 0.6 + sin(flowTime + vWorldPos.y * 0.5) * 0.2;
+
+    // 视角相关的厚度变化
+    float cosTheta = dot(N, V);
+    thickness += (1.0 - cosTheta) * 0.5;
+
+    // 计算干涉色
+    vec3 filmColor = thinFilmInterference(cosTheta, thickness);
+
+    // 第二层干涉 - 更细腻的色彩变化
+    float thickness2 = thickness * 1.3 + fbm(distortedUV * 8.0 - flowTime * 0.3) * 0.3;
+    vec3 filmColor2 = thinFilmInterference(cosTheta * 0.8, thickness2);
+
+    // 混合两层干涉色
+    vec3 rainbow = mix(filmColor, filmColor2, 0.4) * uRainbowIntensity;
+
+    // 边缘增强彩虹效果
+    rainbow *= (0.5 + fres * 1.5);
+
+    // 环境反射色
+    vec3 envColor = mix(
+      vec3(0.1, 0.15, 0.2),
+      vec3(0.2, 0.25, 0.35),
+      N.y * 0.5 + 0.5
+    );
+
+    // 多个高光点
     vec3 H = normalize(L + V);
-    float spec1 = pow(max(dot(N, H), 0.0), 120.0);
-    float spec2 = pow(max(dot(N, H), 0.0), 30.0);
+    float spec1 = pow(max(dot(N, H), 0.0), 150.0);
+    float spec2 = pow(max(dot(N, H), 0.0), 40.0);
 
-    vec3 L2 = normalize(vec3(-0.5, 0.3, -0.8));
+    vec3 L2 = normalize(vec3(-0.5, 0.5, -0.8));
     vec3 H2 = normalize(L2 + V);
-    float spec3 = pow(max(dot(N, H2), 0.0), 80.0);
+    float spec3 = pow(max(dot(N, H2), 0.0), 100.0);
 
-    vec3 baseColor = envColor * 0.3;
-    vec3 rainbow = filmColor * uRainbowIntensity * (0.3 + fres * 0.7);
-    vec3 specular = vec3(1.0) * (spec1 * 0.9 + spec2 * 0.15 + spec3 * 0.3);
+    vec3 L3 = normalize(vec3(0.3, -0.4, 0.6));
+    vec3 H3 = normalize(L3 + V);
+    float spec4 = pow(max(dot(N, H3), 0.0), 80.0);
+
+    // 组合颜色
+    vec3 baseColor = envColor * 0.15;
+    vec3 specular = vec3(1.0) * (spec1 * 1.0 + spec2 * 0.2 + spec3 * 0.4 + spec4 * 0.3);
 
     vec3 color = baseColor + rainbow + specular;
 
-    float alpha = mix(0.06, 0.45, fres) + spec1 * 0.5 + spec2 * 0.1;
+    // 透明度 - 边缘更不透明，中心更透明
+    float alpha = mix(0.08, 0.6, fres) + spec1 * 0.6 + spec2 * 0.15;
     alpha *= uOpacity;
 
-    // 顶部高光斑点
-    vec2 highlightPos = vUv - vec2(0.35, 0.72);
-    float highlight = exp(-dot(highlightPos, highlightPos) * 30.0) * 0.6;
+    // 顶部主高光斑点
+    vec2 highlightPos = vUv - vec2(0.32, 0.75);
+    float highlight = exp(-dot(highlightPos, highlightPos) * 25.0) * 0.7;
     color += vec3(highlight);
-    alpha += highlight * 0.4;
+    alpha += highlight * 0.5;
 
     // 第二个小高光
-    vec2 hl2Pos = vUv - vec2(0.55, 0.62);
-    float hl2 = exp(-dot(hl2Pos, hl2Pos) * 80.0) * 0.3;
+    vec2 hl2Pos = vUv - vec2(0.52, 0.68);
+    float hl2 = exp(-dot(hl2Pos, hl2Pos) * 60.0) * 0.35;
     color += vec3(hl2);
-    alpha += hl2 * 0.2;
+    alpha += hl2 * 0.25;
+
+    // 底部微弱反光
+    vec2 hl3Pos = vUv - vec2(0.45, 0.25);
+    float hl3 = exp(-dot(hl3Pos, hl3Pos) * 40.0) * 0.15;
+    color += filmColor * hl3;
+    alpha += hl3 * 0.1;
 
     gl_FragColor = vec4(color, clamp(alpha, 0.0, 1.0));
-  }
-`
-
-// 背景着色器
-const bgVertexShader = /* glsl */ `
-  varying vec2 vUv;
-  void main() {
-    vUv = uv;
-    gl_Position = vec4(position, 1.0);
-  }
-`
-
-const bgFragmentShader = /* glsl */ `
-  uniform float uTime;
-  varying vec2 vUv;
-
-  float hash(vec2 p) {
-    return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453);
-  }
-
-  void main() {
-    vec2 uv = vUv;
-
-    // 深空渐变
-    vec3 col = mix(
-      vec3(0.02, 0.02, 0.06),
-      vec3(0.06, 0.04, 0.12),
-      uv.y
-    );
-
-    // 底部光晕
-    float glow = exp(-pow((uv.y - 0.1) * 3.0, 2.0)) * 0.04;
-    col += vec3(0.1, 0.15, 0.3) * glow;
-
-    // 侧面光晕
-    float sideGlow = exp(-pow((uv.x - 0.8) * 2.5, 2.0) - pow((uv.y - 0.6) * 2.0, 2.0)) * 0.025;
-    col += vec3(0.2, 0.1, 0.25) * sideGlow;
-
-    // 星星
-    for (float i = 0.0; i < 3.0; i++) {
-      vec2 gridUv = uv * (80.0 + i * 60.0);
-      vec2 gridId = floor(gridUv);
-      vec2 gridF = fract(gridUv) - 0.5;
-
-      float h = hash(gridId + i * 100.0);
-      if (h > 0.92) {
-        float brightness = (h - 0.92) / 0.08;
-        float twinkle = 0.6 + 0.4 * sin(uTime * (1.0 + h * 3.0) + h * 50.0);
-        float star = exp(-dot(gridF, gridF) * (40.0 + i * 30.0));
-        col += vec3(0.8, 0.85, 1.0) * star * brightness * twinkle * 0.6;
-      }
-    }
-
-    gl_FragColor = vec4(col, 1.0);
   }
 `
 
@@ -178,37 +218,32 @@ export function FloatingBubbles() {
     const W = container.clientWidth
     const H = container.clientHeight
 
-    // Renderer
-    const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: false })
+    // Renderer - 透明背景
+    const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true })
     renderer.setSize(W, H)
     renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2))
+    renderer.setClearColor(0x000000, 0)
     renderer.sortObjects = true
     container.appendChild(renderer.domElement)
 
-    // Scene & Camera
+    // Scene & Camera - 使用正交相机避免透视变形
     const scene = new THREE.Scene()
-    const camera = new THREE.PerspectiveCamera(55, W / H, 0.1, 200)
-    camera.position.set(0, 0, 18)
+    const aspect = W / H
+    const viewSize = 12
+    const camera = new THREE.OrthographicCamera(
+      -viewSize * aspect,
+      viewSize * aspect,
+      viewSize,
+      -viewSize,
+      0.1,
+      100
+    )
+    camera.position.set(0, 0, 50)
 
-    // Background
-    const bgUniforms = { uTime: { value: 0 } }
-    const bgMaterial = new THREE.ShaderMaterial({
-      vertexShader: bgVertexShader,
-      fragmentShader: bgFragmentShader,
-      uniforms: bgUniforms,
-      depthWrite: false,
-      depthTest: false,
-    })
-    const bgQuad = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), bgMaterial)
-    bgQuad.frustumCulled = false
-    bgQuad.renderOrder = -1000
-    const bgScene = new THREE.Scene()
-    const bgCamera = new THREE.Camera()
-    bgScene.add(bgQuad)
-
-    // Bubble geometry
-    const bubbleSphereGeo = new THREE.SphereGeometry(1, 48, 32)
+    // Bubble geometry - 高精度球体保持圆形
+    const bubbleSphereGeo = new THREE.SphereGeometry(1, 64, 48)
     const activeBubbles: Bubble[] = []
+    const MAX_BUBBLES = 20
 
     function createBubbleMaterial() {
       return new THREE.ShaderMaterial({
@@ -217,9 +252,10 @@ export function FloatingBubbles() {
         uniforms: {
           uTime: { value: 0 },
           uOpacity: { value: 0 },
-          uFilmThickness: { value: 0.8 + Math.random() * 0.8 },
-          uLightDir: { value: new THREE.Vector3(0.6, 0.8, 0.5).normalize() },
-          uRainbowIntensity: { value: 0.4 + Math.random() * 0.4 },
+          uFilmThickness: { value: 0.6 + Math.random() * 0.8 },
+          uLightDir: { value: new THREE.Vector3(0.5, 0.8, 0.6).normalize() },
+          uRainbowIntensity: { value: 0.8 + Math.random() * 0.4 },
+          uFlowSpeed: { value: 0.3 + Math.random() * 0.3 },
         },
         transparent: true,
         depthWrite: false,
@@ -227,36 +263,61 @@ export function FloatingBubbles() {
       })
     }
 
-    function spawnBubble() {
-      const size = 0.3 + Math.random() * 0.8
+    // initialY: 可选，用于初始化时在屏幕不同位置生成气泡
+    function spawnBubble(initialY?: number) {
+      // 限制最大气泡数量
+      if (activeBubbles.length >= MAX_BUBBLES) return
+
+      const size = 0.4 + Math.random() * 1.0
       const mat = createBubbleMaterial()
       const mesh = new THREE.Mesh(bubbleSphereGeo, mat)
 
-      // 从底部随机位置生成
-      const x = (Math.random() - 0.5) * 20
-      const y = -12 + Math.random() * 2
-      const z = (Math.random() - 0.5) * 8
+      const x = (Math.random() - 0.5) * viewSize * aspect * 2
+      // 如果提供了 initialY，使用它；否则从底部生成
+      const y = initialY !== undefined ? initialY : -viewSize - 1 + Math.random() * 2
+      const z = (Math.random() - 0.5) * 5
 
       mesh.position.set(x, y, z)
-      mesh.scale.setScalar(0.01)
+
+      // 初始化时直接显示完整大小，底部新生气泡从小变大
+      const isInitial = initialY !== undefined
+      const initialScale = isInitial ? size : 0.01
+
+      mesh.scale.setScalar(initialScale)
       scene.add(mesh)
+
+      // 初始化的气泡根据位置设置已存在的生命周期
+      const lifeOffset = isInitial ? Math.random() * 300 : 0
 
       activeBubbles.push({
         mesh,
         targetScale: size,
-        currentScale: 0.01,
-        vx: (Math.random() - 0.5) * 0.02,
-        vy: 0.02 + Math.random() * 0.03,
-        vz: (Math.random() - 0.5) * 0.01,
+        currentScale: initialScale,
+        vx: (Math.random() - 0.5) * 0.015,
+        vy: 0.015 + Math.random() * 0.025,
+        vz: (Math.random() - 0.5) * 0.008,
         wobblePhase: Math.random() * Math.PI * 2,
-        wobbleAmp: 0.005 + Math.random() * 0.01,
-        wobbleSpeed: 0.02 + Math.random() * 0.03,
-        rotSpeed: (Math.random() - 0.5) * 0.01,
-        life: 0,
-        maxLife: 500 + Math.random() * 400,
-        opacity: 0,
+        wobbleAmp: 0.004 + Math.random() * 0.008,
+        wobbleSpeed: 0.015 + Math.random() * 0.025,
+        rotSpeed: (Math.random() - 0.5) * 0.008,
+        life: lifeOffset,
+        maxLife: 600 + Math.random() * 500,
+        opacity: isInitial ? 1 : 0,
       })
     }
+
+    // 初始化时在屏幕各处生成气泡
+    function initBubbles() {
+      const initialCount = 15
+      for (let i = 0; i < initialCount; i++) {
+        // 在屏幕范围内随机分布
+        const y = -viewSize + Math.random() * viewSize * 2
+        spawnBubble(y)
+      }
+    }
+
+    // 立即初始化气泡
+    initBubbles()
 
     // Animation
     let animationId: number
@@ -267,11 +328,9 @@ export function FloatingBubbles() {
       animationId = requestAnimationFrame(animate)
       const elapsed = clock.getElapsedTime()
 
-      bgUniforms.uTime.value = elapsed
-
-      // 自动生成气泡
+      // 从底部自动生成气泡（保持数量不超过上限）
       spawnTimer++
-      if (spawnTimer % 15 === 0) {
+      if (spawnTimer % 20 === 0 && activeBubbles.length < MAX_BUBBLES) {
         spawnBubble()
       }
 
@@ -283,29 +342,28 @@ export function FloatingBubbles() {
 
         // 缩放渐入
         if (b.currentScale < b.targetScale) {
-          b.currentScale += (b.targetScale - b.currentScale) * 0.06
+          b.currentScale += (b.targetScale - b.currentScale) * 0.05
         }
         b.mesh.scale.setScalar(b.currentScale)
 
         // 透明度
-        if (lifeRatio < 0.08) {
-          b.opacity = lifeRatio / 0.08
-        } else if (lifeRatio > 0.75) {
-          b.opacity = (1 - lifeRatio) / 0.25
+        if (lifeRatio < 0.1) {
+          b.opacity = lifeRatio / 0.1
+        } else if (lifeRatio > 0.8) {
+          b.opacity = (1 - lifeRatio) / 0.2
         } else {
           b.opacity = 1
         }
 
-        // 运动
+        // 运动 - 只移动位置，不旋转，保持圆形
         b.wobblePhase += b.wobbleSpeed
         b.mesh.position.x += b.vx + Math.sin(b.wobblePhase) * b.wobbleAmp
         b.mesh.position.y += b.vy
         b.mesh.position.z += Math.cos(b.wobblePhase * 0.7) * b.wobbleAmp * 0.5
-        b.mesh.rotation.y += b.rotSpeed
 
         // 减速
-        b.vy *= 0.9995
-        b.vx *= 0.999
+        b.vy *= 0.9998
+        b.vx *= 0.9995
 
         // 更新 uniforms
         const mat = b.mesh.material as THREE.ShaderMaterial
@@ -313,22 +371,18 @@ export function FloatingBubbles() {
         mat.uniforms.uOpacity.value = b.opacity
 
         // 移除
-        if (b.life >= b.maxLife || b.mesh.position.y > 15) {
+        if (b.life >= b.maxLife || b.mesh.position.y > viewSize + 2) {
           scene.remove(b.mesh)
           mat.dispose()
           activeBubbles.splice(i, 1)
         }
       }
 
-      // 相机轻微摇摆
-      camera.position.x = Math.sin(elapsed * 0.15) * 0.3
-      camera.position.y = Math.cos(elapsed * 0.1) * 0.15
+      // 相机保持固定，避免气泡视觉变形
       camera.lookAt(0, 2, 0)
 
       // 渲染
-      renderer.autoClear = false
       renderer.clear()
-      renderer.render(bgScene, bgCamera)
       renderer.render(scene, camera)
     }
 
@@ -338,8 +392,12 @@ export function FloatingBubbles() {
     const handleResize = () => {
       const w = container.clientWidth
       const h = container.clientHeight
+      const newAspect = w / h
       renderer.setSize(w, h)
-      camera.aspect = w / h
+      camera.left = -viewSize * newAspect
+      camera.right = viewSize * newAspect
+      camera.top = viewSize
+      camera.bottom = -viewSize
       camera.updateProjectionMatrix()
     }
     window.addEventListener("resize", handleResize)
@@ -349,7 +407,6 @@ export function FloatingBubbles() {
       window.removeEventListener("resize", handleResize)
       cancelAnimationFrame(animationId)
       bubbleSphereGeo.dispose()
-      bgMaterial.dispose()
       activeBubbles.forEach((b) => {
         ;(b.mesh.material as THREE.ShaderMaterial).dispose()
       })
