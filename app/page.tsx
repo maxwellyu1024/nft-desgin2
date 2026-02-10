@@ -38,6 +38,12 @@ const testPages = [
         description: "Domain Warping 流体星云，FBM + 赛博朋克配色",
         status: "completed",
       },
+      {
+        name: "霓虹星云 V2",
+        path: "/background/neon-nebula-v2",
+        description: "熔岩灯效果，双层 Domain Warping + 洋红/霓虹绿配色",
+        status: "completed",
+      },
       // { name: "粒子效果 1", path: "/background/particles1", description: "待添加", status: "pending" },
       // { name: "几何动画 1", path: "/background/geometry1", description: "待添加", status: "pending" },
     ],
