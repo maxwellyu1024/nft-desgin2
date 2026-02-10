@@ -30,6 +30,9 @@ const bubbleFragmentShader = /* glsl */ `
   uniform vec3 uLightDir;
   uniform float uRainbowIntensity;
   uniform float uFlowSpeed;
+  uniform float uFlowAngle;      // 流动方向角度
+  uniform vec2 uFlowOffset;      // 流动偏移，让每个气泡不同
+  uniform float uPatternScale;   // 图案缩放
 
   varying vec3 vNormal;
   varying vec3 vViewDir;
@@ -38,6 +41,13 @@ const bubbleFragmentShader = /* glsl */ `
   varying vec3 vPosition;
 
   #define PI 3.14159265359
+
+  // 2D 旋转
+  vec2 rotate2D(vec2 p, float angle) {
+    float c = cos(angle);
+    float s = sin(angle);
+    return vec2(p.x * c - p.y * s, p.x * s + p.y * c);
+  }
 
   // 2D 噪声函数
   vec2 hash2(vec2 p) {
@@ -60,7 +70,7 @@ const bubbleFragmentShader = /* glsl */ `
   float fbm(vec2 p) {
     float value = 0.0;
     float amplitude = 0.5;
-    for (int i = 0; i < 4; i++) {
+    for (int i = 0; i < 5; i++) {
       value += amplitude * noise(p);
       p *= 2.0;
       amplitude *= 0.5;
@@ -69,19 +79,17 @@ const bubbleFragmentShader = /* glsl */ `
   }
 
   // 薄膜干涉 - 增强的七彩效果
-  vec3 thinFilmInterference(float cosTheta, float thickness) {
-    // 更丰富的彩虹色相位
+  vec3 thinFilmInterference(float cosTheta, float thickness, float hueShift) {
     float delta = thickness * cosTheta * 2.0;
 
-    // 七彩渐变：红橙黄绿青蓝紫
-    float r = 0.5 + 0.5 * cos(delta * 8.0 + 0.0);
-    float g = 0.5 + 0.5 * cos(delta * 8.0 + 2.094);
-    float b = 0.5 + 0.5 * cos(delta * 8.0 + 4.189);
+    // 七彩渐变 + 色相偏移让每个气泡颜色不同
+    float r = 0.5 + 0.5 * cos(delta * 6.0 + hueShift + 0.0);
+    float g = 0.5 + 0.5 * cos(delta * 6.0 + hueShift + 2.094);
+    float b = 0.5 + 0.5 * cos(delta * 6.0 + hueShift + 4.189);
 
-    // 增加色彩饱和度
     vec3 color = vec3(r, g, b);
     float luminance = dot(color, vec3(0.299, 0.587, 0.114));
-    color = mix(vec3(luminance), color, 1.5);
+    color = mix(vec3(luminance), color, 1.6);
 
     return clamp(color, 0.0, 1.0);
   }
@@ -96,43 +104,59 @@ const bubbleFragmentShader = /* glsl */ `
     vec3 V = normalize(vViewDir);
     vec3 L = normalize(uLightDir);
 
-    // 基于球面位置计算流动UV
+    // 基于球面位置计算UV，加入旋转角度
     float theta = atan(vPosition.z, vPosition.x);
-    float phi = acos(vPosition.y / length(vPosition));
+    float phi = acos(clamp(vPosition.y / length(vPosition), -1.0, 1.0));
     vec2 sphereUV = vec2(theta / (2.0 * PI) + 0.5, phi / PI);
 
-    // 流动扭曲
-    float flowTime = uTime * uFlowSpeed;
-    vec2 flow1 = vec2(
-      fbm(sphereUV * 3.0 + vec2(flowTime * 0.3, flowTime * 0.2)),
-      fbm(sphereUV * 3.0 + vec2(flowTime * 0.2, -flowTime * 0.25) + 100.0)
-    );
-    vec2 flow2 = vec2(
-      fbm(sphereUV * 5.0 - vec2(flowTime * 0.15, flowTime * 0.35) + 50.0),
-      fbm(sphereUV * 5.0 + vec2(-flowTime * 0.2, flowTime * 0.15) + 150.0)
-    );
+    // 应用旋转，让每个气泡油膜方向不同
+    sphereUV = rotate2D(sphereUV - 0.5, uFlowAngle) + 0.5;
 
-    // 组合流动效果
-    vec2 distortedUV = sphereUV + flow1 * 0.15 + flow2 * 0.1;
+    // 加入偏移，让每个气泡图案不同
+    sphereUV += uFlowOffset;
+
+    // 流动时间
+    float flowTime = uTime * uFlowSpeed;
+
+    // 流动方向向量（每个气泡方向不同）
+    vec2 flowDir1 = rotate2D(vec2(1.0, 0.3), uFlowAngle);
+    vec2 flowDir2 = rotate2D(vec2(-0.5, 0.8), uFlowAngle + 1.0);
+    vec2 flowDir3 = rotate2D(vec2(0.7, -0.6), uFlowAngle + 2.5);
+
+    // 多层流动扭曲 - 不同速度和方向
+    float n1 = fbm(sphereUV * uPatternScale * 2.0 + flowDir1 * flowTime * 0.4);
+    float n2 = fbm(sphereUV * uPatternScale * 3.0 + flowDir2 * flowTime * 0.3 + 50.0);
+    float n3 = fbm(sphereUV * uPatternScale * 4.0 + flowDir3 * flowTime * 0.2 + 100.0);
+
+    // 组合形成不规则流动图案
+    vec2 distortion = vec2(
+      n1 * 0.3 + n2 * 0.2,
+      n2 * 0.25 + n3 * 0.15
+    );
+    vec2 distortedUV = sphereUV + distortion;
 
     // 菲涅尔
     float fres = fresnel(N, V, 2.0);
 
-    // 动态厚度 - 模拟油膜流动
+    // 色相偏移（每个气泡颜色基调不同）
+    float hueShift = uFlowOffset.x * 6.28;
+
+    // 动态厚度 - 模拟油膜流动，使用扭曲后的UV
     float baseThickness = uFilmThickness;
-    float flowNoise = fbm(distortedUV * 4.0 + flowTime * 0.5);
-    float thickness = baseThickness + flowNoise * 0.6 + sin(flowTime + vWorldPos.y * 0.5) * 0.2;
+    float flowNoise = fbm(distortedUV * 3.0 + flowTime * 0.4);
+    float flowNoise2 = fbm(distortedUV * 5.0 - flowTime * 0.3 + 30.0);
+    float thickness = baseThickness + flowNoise * 0.5 + flowNoise2 * 0.3;
 
-    // 视角相关的厚度变化
+    // 视角相关的厚度变化（减弱，避免同心圆效果）
     float cosTheta = dot(N, V);
-    thickness += (1.0 - cosTheta) * 0.5;
+    thickness += (1.0 - cosTheta) * 0.2;
 
-    // 计算干涉色
-    vec3 filmColor = thinFilmInterference(cosTheta, thickness);
+    // 计算干涉色 - 加入色相偏移
+    vec3 filmColor = thinFilmInterference(cosTheta, thickness, hueShift);
 
-    // 第二层干涉 - 更细腻的色彩变化
-    float thickness2 = thickness * 1.3 + fbm(distortedUV * 8.0 - flowTime * 0.3) * 0.3;
-    vec3 filmColor2 = thinFilmInterference(cosTheta * 0.8, thickness2);
+    // 第二层干涉 - 不同的流动方向
+    float thickness2 = thickness * 1.2 + fbm(distortedUV * 6.0 + flowDir2 * flowTime * 0.2) * 0.4;
+    vec3 filmColor2 = thinFilmInterference(cosTheta * 0.9, thickness2, hueShift + 1.0);
 
     // 混合两层干涉色
     vec3 rainbow = mix(filmColor, filmColor2, 0.4) * uRainbowIntensity;
@@ -246,16 +270,25 @@ export function FloatingBubbles() {
     const MAX_BUBBLES = 20
 
     function createBubbleMaterial() {
+      // 每个气泡随机参数，确保看起来不同
+      const flowAngle = Math.random() * Math.PI * 2  // 随机流动方向
+      const flowOffsetX = Math.random() * 100        // 随机图案偏移
+      const flowOffsetY = Math.random() * 100
+      const patternScale = 0.8 + Math.random() * 0.6 // 随机图案大小
+
       return new THREE.ShaderMaterial({
         vertexShader: bubbleVertexShader,
         fragmentShader: bubbleFragmentShader,
         uniforms: {
           uTime: { value: 0 },
           uOpacity: { value: 0 },
-          uFilmThickness: { value: 0.6 + Math.random() * 0.8 },
+          uFilmThickness: { value: 0.5 + Math.random() * 0.6 },
           uLightDir: { value: new THREE.Vector3(0.5, 0.8, 0.6).normalize() },
-          uRainbowIntensity: { value: 0.8 + Math.random() * 0.4 },
-          uFlowSpeed: { value: 0.3 + Math.random() * 0.3 },
+          uRainbowIntensity: { value: 0.9 + Math.random() * 0.3 },
+          uFlowSpeed: { value: 0.4 + Math.random() * 0.4 },
+          uFlowAngle: { value: flowAngle },
+          uFlowOffset: { value: new THREE.Vector2(flowOffsetX, flowOffsetY) },
+          uPatternScale: { value: patternScale },
         },
         transparent: true,
         depthWrite: false,
